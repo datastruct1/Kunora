@@ -1,8 +1,9 @@
-<Application x:Class="Agent.View.App"
-             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:Agent.View"
-             ShutdownMode="OnMainWindowClose">
+<Application
+    x:Class="Agent.View.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:Agent.View"
+    ShutdownMode="OnMainWindowClose">
     <Application.Resources>
         <local:ViewModelLocator x:Key="Locator"/>
         <SolidColorBrush x:Key="WindowBrush" Color="#F5F7FB"/>
@@ -27,23 +28,43 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Chrome" Width="34" Height="34" CornerRadius="17"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}">
+                        <Border
+                            x:Name="Chrome"
+                            Width="34"
+                            Height="34"
+                            CornerRadius="17"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Chrome" Property="Background" Value="#EAF0FF"/>
                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="#8291F0"/>
-                                <Setter TargetName="Chrome" Property="Effect"><Setter.Value><DropShadowEffect Color="#7180F2" BlurRadius="16" ShadowDepth="0" Opacity="0.35"/></Setter.Value></Setter>
+                                <Setter TargetName="Chrome" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect
+                                            Color="#7180F2"
+                                            BlurRadius="16"
+                                            ShadowDepth="0"
+                                            Opacity="0.35"/>
+                                    </Setter.Value>
+                                </Setter>
                                 <Setter Property="Foreground" Value="#4254C7"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Chrome" Property="Background" Value="#C9D4FF"/>
                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="#5D6FE8"/>
-                                <Setter TargetName="Chrome" Property="Effect"><Setter.Value><DropShadowEffect Color="#5D6FE8" BlurRadius="26" ShadowDepth="0" Opacity="0.8"/></Setter.Value></Setter>
+                                <Setter TargetName="Chrome" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect
+                                            Color="#5D6FE8"
+                                            BlurRadius="26"
+                                            ShadowDepth="0"
+                                            Opacity="0.8"/>
+                                    </Setter.Value>
+                                </Setter>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -52,14 +73,21 @@
         </Style>
         <Style x:Key="CloseWindowButton" TargetType="Button" BasedOn="{StaticResource WindowButton}">
             <Setter Property="Foreground" Value="#B34A5B"/>
-            <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#C42F49"/><Setter Property="Background" Value="#FFE7EB"/></Trigger></Style.Triggers>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="#C42F49"/>
+                    <Setter Property="Background" Value="#FFE7EB"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="MaximizeWindowButton" TargetType="Button" BasedOn="{StaticResource WindowButton}">
             <Setter Property="Content" Value="□"/>
             <Setter Property="ToolTip" Value="最大化"/>
             <Style.Triggers>
-                <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="Maximized">
+                <DataTrigger
+                    Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                    Value="Maximized">
                     <Setter Property="Content" Value="❐"/>
                     <Setter Property="ToolTip" Value="还原"/>
                 </DataTrigger>
@@ -68,16 +96,95 @@
 
         <!-- 大圆角主按钮，点击时显示明显光晕 -->
         <Style x:Key="GlowButton" TargetType="Button">
-            <Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="20,11"/><Setter Property="Cursor" Value="Hand"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#8290F4"/>
-            <Setter Property="Background"><Setter.Value><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#7180F2"/><GradientStop Color="#4D9BE9" Offset="1"/></LinearGradientBrush></Setter.Value></Setter>
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="18" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="Effect"><Setter.Value><DropShadowEffect Color="#6679F2" BlurRadius="24" ShadowDepth="0" Opacity="0.58"/></Setter.Value></Setter><Setter TargetName="Chrome" Property="BorderBrush" Value="#B9C4FF"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="Chrome" Property="Opacity" Value="0.78"/><Setter TargetName="Chrome" Property="Effect"><Setter.Value><DropShadowEffect Color="#5368E8" BlurRadius="34" ShadowDepth="0" Opacity="0.95"/></Setter.Value></Setter></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Opacity" Value="0.4"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="20,11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#8290F4"/>
+            <Setter Property="Background">
+                <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#7180F2"/>
+                        <GradientStop Color="#4D9BE9" Offset="1"/>
+                    </LinearGradientBrush>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border
+                            x:Name="Chrome"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="18"
+                            Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect
+                                            Color="#6679F2"
+                                            BlurRadius="24"
+                                            ShadowDepth="0"
+                                            Opacity="0.58"/>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#B9C4FF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.78"/>
+                                <Setter TargetName="Chrome" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect
+                                            Color="#5368E8"
+                                            BlurRadius="34"
+                                            ShadowDepth="0"
+                                            Opacity="0.95"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
-        <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource GlowButton}"><Setter Property="Foreground" Value="#42506B"/><Setter Property="Background" Value="#F0F3F9"/><Setter Property="BorderBrush" Value="#D6DEEC"/></Style>
+        <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource GlowButton}">
+            <Setter Property="Foreground" Value="#42506B"/>
+            <Setter Property="Background" Value="#F0F3F9"/>
+            <Setter Property="BorderBrush" Value="#D6DEEC"/>
+        </Style>
 
         <!-- 圆角输入框 -->
         <Style x:Key="InputBox" TargetType="TextBox">
-            <Setter Property="Background" Value="#FFFFFF"/><Setter Property="Foreground" Value="{StaticResource TextBrush}"/><Setter Property="CaretBrush" Value="#5D6FE8"/><Setter Property="BorderBrush" Value="#D6DEEB"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="13,10"/><Setter Property="FontSize" Value="13"/><Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="16" Padding="{TemplateBinding Padding}"><ScrollViewer x:Name="PART_ContentHost"/></Border></ControlTemplate></Setter.Value></Setter>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="CaretBrush" Value="#5D6FE8"/>
+            <Setter Property="BorderBrush" Value="#D6DEEB"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="13,10"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="16"
+                            Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <!-- 与输入框统一的圆角模型下拉框 -->
         <Style x:Key="ModelComboItem" TargetType="ComboBoxItem">
@@ -87,13 +194,29 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="11" Padding="{TemplateBinding Padding}" Margin="4,2">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        <Border
+                            x:Name="ItemBorder"
+                            Background="Transparent"
+                            CornerRadius="11"
+                            Padding="{TemplateBinding Padding}"
+                            Margin="4,2">
+                            <ContentPresenter
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="#EDF1FF"/><Setter Property="Foreground" Value="#4254C7"/></Trigger>
-                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="#E5EAFF"/><Setter Property="Foreground" Value="#4659D3"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#EDF1FF"/>
+                                <Setter Property="Foreground" Value="#4254C7"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#E5EAFF"/>
+                                <Setter Property="Foreground" Value="#4659D3"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -112,29 +235,97 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
-                            <ToggleButton x:Name="DropDownToggle" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                            <ToggleButton
+                                x:Name="DropDownToggle"
+                                Focusable="False"
+                                ClickMode="Press"
+                                IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
-                                        <Border x:Name="Outline" Background="{Binding Background, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}" BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}" BorderThickness="1" CornerRadius="16">
-                                            <Grid><Path x:Name="Arrow" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" Stroke="#7685A0" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 0 0 L 5 5 L 10 0"/></Grid>
+                                        <Border
+                                            x:Name="Outline"
+                                            Background="{Binding Background, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}"
+                                            BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}"
+                                            BorderThickness="1"
+                                            CornerRadius="16">
+                                            <Grid>
+                                                <Path
+                                                    x:Name="Arrow"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center"
+                                                    Margin="0,0,16,0"
+                                                    Stroke="#7685A0"
+                                                    StrokeThickness="1.7"
+                                                    StrokeStartLineCap="Round"
+                                                    StrokeEndLineCap="Round"
+                                                    Data="M 0 0 L 5 5 L 10 0"/>
+                                            </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Outline" Property="BorderBrush" Value="#9CAAF0"/><Setter TargetName="Arrow" Property="Stroke" Value="#5D6FE8"/></Trigger>
-                                            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Outline" Property="BorderBrush" Value="#7585E9"/><Setter TargetName="Outline" Property="Effect"><Setter.Value><DropShadowEffect Color="#7180F2" BlurRadius="14" ShadowDepth="0" Opacity="0.22"/></Setter.Value></Setter></Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Outline" Property="BorderBrush" Value="#9CAAF0"/>
+                                                <Setter TargetName="Arrow" Property="Stroke" Value="#5D6FE8"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Outline" Property="BorderBrush" Value="#7585E9"/>
+                                                <Setter TargetName="Outline" Property="Effect">
+                                                    <Setter.Value>
+                                                        <DropShadowEffect
+                                                            Color="#7180F2"
+                                                            BlurRadius="14"
+                                                            ShadowDepth="0"
+                                                            Opacity="0.22"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
                             </ToggleButton>
-                            <ContentPresenter Margin="14,0,40,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
-                            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade" IsOpen="{TemplateBinding IsDropDownOpen}">
-                                <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Margin="0,6,0,12" Background="White" BorderBrush="#DCE4F0" BorderThickness="1" CornerRadius="16">
-                                    <Border.Effect><DropShadowEffect Color="#7687B0" BlurRadius="20" ShadowDepth="4" Opacity="0.20"/></Border.Effect>
-                                    <ScrollViewer Margin="2,5" SnapsToDevicePixels="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+                            <ContentPresenter
+                                Margin="14,0,40,0"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Left"
+                                IsHitTestVisible="False"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
+                            <Popup
+                                x:Name="PART_Popup"
+                                Placement="Bottom"
+                                AllowsTransparency="True"
+                                Focusable="False"
+                                PopupAnimation="Fade"
+                                IsOpen="{TemplateBinding IsDropDownOpen}">
+                                <Border
+                                    MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                    Margin="0,6,0,12"
+                                    Background="White"
+                                    BorderBrush="#DCE4F0"
+                                    BorderThickness="1"
+                                    CornerRadius="16">
+                                    <Border.Effect>
+                                        <DropShadowEffect
+                                            Color="#7687B0"
+                                            BlurRadius="20"
+                                            ShadowDepth="4"
+                                            Opacity="0.20"/>
+                                    </Border.Effect>
+                                    <ScrollViewer
+                                        Margin="2,5"
+                                        SnapsToDevicePixels="True"
+                                        VerticalScrollBarVisibility="Auto"
+                                        HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
                                 </Border>
                             </Popup>
                         </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
