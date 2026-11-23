@@ -72,6 +72,13 @@
                     Margin="0,0,9,0"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button
+                        Grid.Column="1"
+                        Content="供应商配置"
+                        Style="{StaticResource SecondaryButton}"
+                        Command="{Binding OpenSettingCommand}"
+                        VerticalAlignment="Center"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                    <Button
                         Style="{StaticResource WindowButton}"
                         Content="—"
                         Click="MinimizeWindow_Click"
@@ -79,7 +86,7 @@
                     <Button Style="{StaticResource MaximizeWindowButton}" Click="MaximizeRestoreWindow_Click"/>
                     <Button
                         Style="{StaticResource CloseWindowButton}"
-                        Content="×"
+                        Content="✕"
                         Click="CloseWindow_Click"
                         ToolTip="关闭"/>
                 </StackPanel>
@@ -95,46 +102,6 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="48" Height="48" CornerRadius="24" Margin="0,0,12,0">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#8A7CF4"/>
-                                    <GradientStop Color="#54A5EA" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <TextBlock
-                                Text="✦"
-                                Foreground="White"
-                                FontSize="22"
-                                FontWeight="Bold"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="PORTAL AGENT" FontSize="16" FontWeight="Bold" Foreground="#202D43"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                <Ellipse
-                                    Width="6"
-                                    Height="6"
-                                    Fill="#42B991"
-                                    Margin="0,0,7,0"
-                                    VerticalAlignment="Center"/>
-                                <TextBlock Text="当前模型  " Foreground="{StaticResource MutedBrush}" FontSize="11"/>
-                                <TextBlock
-                                    Text="{Binding ModelName, FallbackValue=请选择模型, TargetNullValue=请选择模型}"
-                                    Foreground="#596BD5"
-                                    FontSize="11"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </StackPanel>
-                    <Button
-                        Grid.Column="1"
-                        Content="供应商配置  ↗"
-                        Style="{StaticResource SecondaryButton}"
-                        Command="{Binding OpenSettingCommand}"
-                        VerticalAlignment="Center"
-                        shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                 </Grid>
                 <Border
                     Grid.Row="1"
@@ -159,19 +126,22 @@
                                     VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
-                        <ScrollViewer
-                            Grid.Row="1"
-                            VerticalScrollBarVisibility="Auto"
-                            HorizontalScrollBarVisibility="Disabled"
-                            Padding="18,16">
-                            <ItemsControl ItemsSource="{Binding ChatMessages}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <uc:ChatBubble/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
+                        
+                            <ScrollViewer Grid.Row="1"
+                                    VerticalScrollBarVisibility="Auto"
+                                    HorizontalScrollBarVisibility="Disabled"
+                                    Padding="18,16">
+                                <ItemsControl ItemsSource="{Binding ChatMessages}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <uc:ChatBubble/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                  
+                       
+                        
                     </Grid>
                 </Border>
                 <Border
@@ -182,31 +152,41 @@
                     CornerRadius="26"
                     Margin="0,16,0,0"
                     Padding="14">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox
-                            Style="{StaticResource InputBox}"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            MinHeight="48"
-                            TextWrapping="Wrap"
-                            AcceptsReturn="True"
-                            VerticalScrollBarVisibility="Auto"
-                            MaxHeight="130"
-                            Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                        <Button
-                            Grid.Column="1"
-                            Content="⤴︎"
-                            Style="{StaticResource GlowButton}"
-                            Command="{Binding SendMessageCommand}"
-                            MinWidth="12"
-                            Margin="10,0,0,0"
-                            VerticalAlignment="Bottom"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
-                    </Grid>
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                Style="{StaticResource InputBox}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                MinHeight="48"
+                                TextWrapping="Wrap"
+                                AcceptsReturn="True"
+                                VerticalScrollBarVisibility="Auto"
+                                MaxHeight="130"
+                                Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            <Button
+                                Grid.Column="1"
+                                Content="⤴︎"
+                                Style="{StaticResource GlowButton}"
+                                Command="{Binding SendMessageCommand}"
+                                MinWidth="12"
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Bottom"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <TextBlock Text="当前模型  " Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                            <TextBlock
+                                Text="{Binding ModelName, FallbackValue=请选择模型, TargetNullValue=请选择模型}"
+                                Foreground="#596BD5"
+                                FontSize="11"/>
+                        </StackPanel>
+                    </StackPanel>
+                
                 </Border>
             </Grid>
         </Grid>
