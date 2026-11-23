@@ -9,19 +9,32 @@
         <SolidColorBrush x:Key="WindowBrush" Color="#F5F7FB"/>
         <SolidColorBrush x:Key="PanelBrush" Color="#FFFFFF"/>
         <SolidColorBrush x:Key="TextBrush" Color="#182338"/>
-        <SolidColorBrush x:Key="MutedBrush" Color="#6B7890"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#62708A"/>
         <SolidColorBrush x:Key="LineBrush" Color="#DCE4F0"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#5D6FE8"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#4D60D5"/>
+        <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="FieldLineBrush" Color="#D6DEEB"/>
+        <SolidColorBrush x:Key="ButtonSurfaceBrush" Color="#F0F3F9"/>
+        <SolidColorBrush x:Key="ButtonTextBrush" Color="#42506B"/>
+        <SolidColorBrush x:Key="HoverBrush" Color="#EDF1FF"/>
+        <SolidColorBrush x:Key="SelectedBrush" Color="#E5EAFF"/>
+        <SolidColorBrush x:Key="PressedBrush" Color="#D6E0FF"/>
+        <SolidColorBrush x:Key="FocusBrush" Color="#7585E9"/>
+        <SolidColorBrush x:Key="MessageBrush" Color="#EDF2FB"/>
+        <SolidColorBrush x:Key="MessageLineBrush" Color="#DCE5F2"/>
+        <SolidColorBrush x:Key="SuccessBrush" Color="#23785C"/>
+        <SolidColorBrush x:Key="DangerBrush" Color="#B34A5B"/>
+        <SolidColorBrush x:Key="DangerHoverBrush" Color="#FFE7EB"/>
 
         <!-- 自定义窗口按钮：圆形边框、悬停和点击光效 -->
         <Style x:Key="WindowButton" TargetType="Button">
             <Setter Property="Width" Value="38"/>
             <Setter Property="Height" Value="38"/>
             <Setter Property="Margin" Value="3,4"/>
-            <Setter Property="Background" Value="#F7F9FD"/>
-            <Setter Property="BorderBrush" Value="#D9E1EE"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonSurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="#52627D"/>
+            <Setter Property="Foreground" Value="{DynamicResource ButtonTextBrush}"/>
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -40,8 +53,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EAF0FF"/>
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8291F0"/>
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
                                 <Setter TargetName="Chrome" Property="Effect">
                                     <Setter.Value>
                                         <DropShadowEffect
@@ -51,11 +64,11 @@
                                             Opacity="0.35"/>
                                     </Setter.Value>
                                 </Setter>
-                                <Setter Property="Foreground" Value="#4254C7"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#C9D4FF"/>
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#5D6FE8"/>
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource PressedBrush}"/>
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                                 <Setter TargetName="Chrome" Property="Effect">
                                     <Setter.Value>
                                         <DropShadowEffect
@@ -72,11 +85,11 @@
             </Setter>
         </Style>
         <Style x:Key="CloseWindowButton" TargetType="Button" BasedOn="{StaticResource WindowButton}">
-            <Setter Property="Foreground" Value="#B34A5B"/>
+            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Foreground" Value="#C42F49"/>
-                    <Setter Property="Background" Value="#FFE7EB"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                    <Setter Property="Background" Value="{DynamicResource DangerHoverBrush}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -133,7 +146,7 @@
                                             Opacity="0.58"/>
                                     </Setter.Value>
                                 </Setter>
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#B9C4FF"/>
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Chrome" Property="Opacity" Value="0.78"/>
@@ -156,17 +169,17 @@
             </Setter>
         </Style>
         <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource GlowButton}">
-            <Setter Property="Foreground" Value="#42506B"/>
-            <Setter Property="Background" Value="#F0F3F9"/>
-            <Setter Property="BorderBrush" Value="#D6DEEC"/>
+            <Setter Property="Foreground" Value="{DynamicResource ButtonTextBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonSurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource FieldLineBrush}"/>
         </Style>
 
         <!-- 圆角输入框 -->
         <Style x:Key="InputBox" TargetType="TextBox">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="CaretBrush" Value="#5D6FE8"/>
-            <Setter Property="BorderBrush" Value="#D6DEEB"/>
+            <Setter Property="Background" Value="{DynamicResource FieldBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource FieldLineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="13,10"/>
             <Setter Property="FontSize" Value="13"/>
@@ -188,7 +201,7 @@
         </Style>
         <!-- 与输入框统一的圆角模型下拉框 -->
         <Style x:Key="ModelComboItem" TargetType="ComboBoxItem">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="Padding" Value="12,9"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
@@ -206,12 +219,12 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#EDF1FF"/>
-                                <Setter Property="Foreground" Value="#4254C7"/>
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#E5EAFF"/>
-                                <Setter Property="Foreground" Value="#4659D3"/>
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SelectedBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
@@ -223,9 +236,9 @@
             </Setter>
         </Style>
         <Style x:Key="ModelComboBox" TargetType="ComboBox">
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="BorderBrush" Value="#D6DEEB"/>
+            <Setter Property="Background" Value="{DynamicResource FieldBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource FieldLineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="MinHeight" Value="44"/>
             <Setter Property="MaxDropDownHeight" Value="260"/>
@@ -254,7 +267,7 @@
                                                     HorizontalAlignment="Right"
                                                     VerticalAlignment="Center"
                                                     Margin="0,0,16,0"
-                                                    Stroke="#7685A0"
+                                                    Stroke="{DynamicResource MutedBrush}"
                                                     StrokeThickness="1.7"
                                                     StrokeStartLineCap="Round"
                                                     StrokeEndLineCap="Round"
@@ -263,11 +276,11 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Outline" Property="BorderBrush" Value="#9CAAF0"/>
-                                                <Setter TargetName="Arrow" Property="Stroke" Value="#5D6FE8"/>
+                                                <Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
+                                                <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource AccentBrush}"/>
                                             </Trigger>
                                             <Trigger Property="IsChecked" Value="True">
-                                                <Setter TargetName="Outline" Property="BorderBrush" Value="#7585E9"/>
+                                                <Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
                                                 <Setter TargetName="Outline" Property="Effect">
                                                     <Setter.Value>
                                                         <DropShadowEffect
@@ -301,8 +314,8 @@
                                     MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                     MaxHeight="{TemplateBinding MaxDropDownHeight}"
                                     Margin="0,6,0,12"
-                                    Background="White"
-                                    BorderBrush="#DCE4F0"
+                                    Background="{DynamicResource PanelBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}"
                                     BorderThickness="1"
                                     CornerRadius="16">
                                     <Border.Effect>

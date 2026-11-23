@@ -82,6 +82,7 @@
     <Compile Include="Models\AiSetting.cs" />
     <Compile Include="Models\ChatMessage.cs" />
     <Compile Include="Services\AiSettingStore.cs" />
+    <Compile Include="Services\AppearanceTheme.cs" />
     <Compile Include="Services\IAiService.cs" />
     <Compile Include="Services\IViewService.cs" />
     <Compile Include="UserControls\ChatBubble.xaml.cs">

@@ -12,8 +12,8 @@
     MinHeight="600"
     WindowStyle="None"
     ResizeMode="CanResize"
-    Background="{StaticResource WindowBrush}"
-    Foreground="{StaticResource TextBrush}"
+    Background="{DynamicResource WindowBrush}"
+    Foreground="{DynamicResource TextBrush}"
     FontFamily="Microsoft YaHei UI"
     WindowStartupLocation="CenterOwner">
     <shell:WindowChrome.WindowChrome>
@@ -25,8 +25,8 @@
             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
     <uc:SmoothBorder
-        Background="{StaticResource WindowBrush}"
-        BorderBrush="#DDE4EF"
+        Background="{DynamicResource WindowBrush}"
+        BorderBrush="{DynamicResource LineBrush}"
         BorderThickness="1"
         CornerRadius="18">
         <Grid>
@@ -34,7 +34,7 @@
                 <RowDefinition Height="46"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Grid Background="#FFFFFF">
+            <Grid Background="{DynamicResource PanelBrush}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -62,7 +62,7 @@
                         Text="供应商配置"
                         FontWeight="SemiBold"
                         FontSize="12"
-                        Foreground="#26334A"
+                        Foreground="{DynamicResource TextBrush}"
                         VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel
@@ -93,7 +93,7 @@
                     <TextBlock Text="供应商配置" FontSize="24" FontWeight="Bold"/>
                     <TextBlock
                         Text="连接你的 AI 服务，管理模型与访问凭据。"
-                        Foreground="{StaticResource MutedBrush}"
+                        Foreground="{DynamicResource MutedBrush}"
                         Margin="0,6,0,0"
                         FontSize="12"/>
                 </StackPanel>
@@ -104,8 +104,8 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Border
-                        Background="{StaticResource PanelBrush}"
-                        BorderBrush="{StaticResource LineBrush}"
+                        Background="{DynamicResource PanelBrush}"
+                        BorderBrush="{DynamicResource LineBrush}"
                         BorderThickness="1"
                         CornerRadius="28"
                         Padding="18">
@@ -120,27 +120,27 @@
                             <TextBlock
                                 Grid.Row="1"
                                 Text="管理你的服务连接"
-                                Foreground="{StaticResource MutedBrush}"
+                                Foreground="{DynamicResource MutedBrush}"
                                 Margin="0,5,0,16"
                                 FontSize="11"/>
                             <Border
                                 Grid.Row="2"
-                                Background="#F0F3FF"
-                                BorderBrush="#BFC8F6"
+                                Background="{DynamicResource HoverBrush}"
+                                BorderBrush="{DynamicResource LineBrush}"
                                 BorderThickness="1"
                                 CornerRadius="20"
                                 Padding="13"
                                 VerticalAlignment="Top">
                                 <StackPanel>
-                                    <TextBlock Text="当前配置" FontWeight="SemiBold" Foreground="#2D3A63"/>
-                                    <TextBlock Text="单供应商模式" Foreground="#7683A5" FontSize="11" Margin="0,5,0,0"/>
+                                    <TextBlock Text="当前配置" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                                    <TextBlock Text="单供应商模式" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,5,0,0"/>
                                 </StackPanel>
                             </Border>
                             <StackPanel Grid.Row="3">
                                 <TextBlock
                                     Text="多供应商切换需接入后台逻辑"
                                     TextWrapping="Wrap"
-                                    Foreground="#8895AA"
+                                    Foreground="{DynamicResource MutedBrush}"
                                     FontSize="11"
                                     Margin="0,0,0,10"/>
                                 <Button
@@ -153,8 +153,8 @@
                     </Border>
                     <Border
                         Grid.Column="2"
-                        Background="{StaticResource PanelBrush}"
-                        BorderBrush="{StaticResource LineBrush}"
+                        Background="{DynamicResource PanelBrush}"
+                        BorderBrush="{DynamicResource LineBrush}"
                         BorderThickness="1"
                         CornerRadius="28"
                         Padding="24">
@@ -168,7 +168,7 @@
                                     <TextBlock Text="连接详情" FontSize="18" FontWeight="SemiBold"/>
                                     <TextBlock
                                         Text="配置 OpenAI 兼容接口和默认模型"
-                                        Foreground="{StaticResource MutedBrush}"
+                                        Foreground="{DynamicResource MutedBrush}"
                                         Margin="0,5,0,20"
                                         FontSize="12"/>
                                     <TextBlock Text="API 地址" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -177,7 +177,7 @@
                                         Text="{Binding BaseUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                     <TextBlock
                                         Text="例如 https://api.example.com/v1"
-                                        Foreground="#7D8DAA"
+                                        Foreground="{DynamicResource MutedBrush}"
                                         Margin="1,6,0,18"
                                         FontSize="11"/>
                                     <TextBlock Text="API Key" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -205,7 +205,7 @@
                                     </Grid>
                                     <TextBlock
                                         Text="密钥目前保存在本机配置文件中，请妥善保管。"
-                                        Foreground="#7D8DAA"
+                                        Foreground="{DynamicResource MutedBrush}"
                                         Margin="1,6,0,18"
                                         FontSize="11"
                                         TextWrapping="Wrap"/>
@@ -231,7 +231,7 @@
                                     </Grid>
                                     <TextBlock
                                         Text="{Binding StatusMessage}"
-                                        Foreground="#3B9B7A"
+                                        Foreground="{DynamicResource SuccessBrush}"
                                         Margin="0,14,0,0"
                                         TextWrapping="Wrap"/>
                                 </StackPanel>

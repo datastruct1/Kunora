@@ -1,4 +1,5 @@
-﻿using System;
+using Agent.View.Services;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -22,6 +23,11 @@ namespace Agent.View.Views
         public MainView()
         {
             InitializeComponent();
+        }
+
+        private void ToggleTheme_Click(object sender, RoutedEventArgs e)
+        {
+            AppearanceTheme.Toggle();
         }
 
         private void MinimizeWindow_Click(object sender, RoutedEventArgs e)

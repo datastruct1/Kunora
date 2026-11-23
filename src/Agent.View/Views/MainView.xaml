@@ -12,8 +12,8 @@
     MinHeight="500"
     WindowStyle="None"
     ResizeMode="CanResize"
-    Background="{StaticResource WindowBrush}"
-    Foreground="{StaticResource TextBrush}"
+    Background="{DynamicResource WindowBrush}"
+    Foreground="{DynamicResource TextBrush}"
     FontFamily="Microsoft YaHei UI"
     WindowStartupLocation="CenterScreen">
     <shell:WindowChrome.WindowChrome>
@@ -25,8 +25,8 @@
             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
     <uc:SmoothBorder
-        Background="{StaticResource WindowBrush}"
-        BorderBrush="#DDE4EF"
+        Background="{DynamicResource WindowBrush}"
+        BorderBrush="{DynamicResource LineBrush}"
         BorderThickness="1"
         CornerRadius="18">
         <Grid>
@@ -34,7 +34,7 @@
                 <RowDefinition Height="46"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Grid Background="#FFFFFF">
+            <Grid Background="{DynamicResource PanelBrush}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -62,7 +62,7 @@
                         Text="Portal Agent"
                         FontWeight="SemiBold"
                         FontSize="12"
-                        Foreground="#26334A"
+                        Foreground="{DynamicResource TextBrush}"
                         VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel
@@ -72,12 +72,27 @@
                     Margin="0,0,9,0"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button
-                        Grid.Column="1"
-                        Content="供应商配置"
-                        Style="{StaticResource SecondaryButton}"
+                        Style="{StaticResource WindowButton}"
+                        Click="ToggleTheme_Click"
+                        ToolTip="{DynamicResource ThemeActionLabel}"
+                        AutomationProperties.Name="{DynamicResource ThemeActionLabel}">
+                        <Path
+                            Width="16" Height="16" Stretch="Uniform"
+                            Data="{DynamicResource ThemeActionIcon}"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                    <Button
+                        Style="{StaticResource WindowButton}"
                         Command="{Binding OpenSettingCommand}"
-                        VerticalAlignment="Center"
-                        shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                        ToolTip="供应商配置"
+                        AutomationProperties.Name="供应商配置">
+                        <Path
+                            Width="16" Height="16" Stretch="Uniform"
+                            Data="M 2,4 H 6 M 10,4 H 14 M 8,2 V 6 M 2,8 H 10 M 14,8 H 16 M 12,6 V 10 M 2,12 H 4 M 8,12 H 14 M 6,10 V 14"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
                     <Button
                         Style="{StaticResource WindowButton}"
                         Content="—"
@@ -105,8 +120,8 @@
                 </Grid>
                 <Border
                     Grid.Row="1"
-                    Background="{StaticResource PanelBrush}"
-                    BorderBrush="{StaticResource LineBrush}"
+                    Background="{DynamicResource PanelBrush}"
+                    BorderBrush="{DynamicResource LineBrush}"
                     BorderThickness="1"
                     CornerRadius="28"
                     ClipToBounds="True">
@@ -115,13 +130,13 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,17">
+                        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,17">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="✦" Foreground="#7581E9" Margin="0,0,9,0"/>
-                                <TextBlock Text="对话空间" FontWeight="SemiBold" Foreground="#26334A"/>
+                                <TextBlock Text="✦" Foreground="{DynamicResource AccentBrush}" Margin="0,0,9,0"/>
+                                <TextBlock Text="对话空间" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
                                 <TextBlock
                                     Text="  /  CHAT"
-                                    Foreground="#98A3B5"
+                                    Foreground="{DynamicResource MutedBrush}"
                                     FontSize="10"
                                     VerticalAlignment="Center"/>
                             </StackPanel>
@@ -146,8 +161,8 @@
                 </Border>
                 <Border
                     Grid.Row="2"
-                    Background="#FFFFFF"
-                    BorderBrush="#DCE3EF"
+                    Background="{DynamicResource PanelBrush}"
+                    BorderBrush="{DynamicResource LineBrush}"
                     BorderThickness="1"
                     CornerRadius="26"
                     Margin="0,16,0,0"
@@ -179,10 +194,10 @@
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                         </Grid>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <TextBlock Text="当前模型  " Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                            <TextBlock Text="当前模型  " Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
                             <TextBlock
                                 Text="{Binding ModelName, FallbackValue=请选择模型, TargetNullValue=请选择模型}"
-                                Foreground="#596BD5"
+                                Foreground="{DynamicResource AccentBrush}"
                                 FontSize="11"/>
                         </StackPanel>
                     </StackPanel>
