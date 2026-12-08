@@ -27,10 +27,15 @@ namespace Agent.View.ViewModels
             SendMessageCommand = new RelayCommand(
                 async () => await SendMessageAsync(), CanSend);
             OpenSettingCommand = new RelayCommand(OpenSetting);
-
-
+            ClearMessagesCommand = new RelayCommand(
+                ClearMessages, () => !IsSending && ChatMessages.Count > 0);
 
             ChatMessages = new ObservableCollection<ChatMessageViewModel>();
+            ChatMessages.CollectionChanged += (s, e) =>
+            {
+                OnPropertyChanged(nameof(HasMessages));
+                CommandManager.InvalidateRequerySuggested();
+            };
         }
 
 
@@ -61,21 +66,32 @@ namespace Agent.View.ViewModels
 
         public ObservableCollection<ChatMessageViewModel> ChatMessages { get; }
 
+        public bool HasMessages => ChatMessages.Count > 0;
 
+        private bool _isSending;
+        public bool IsSending
+        {
+            get => _isSending;
+            private set
+            {
+                if (SetProperty(ref _isSending, value, nameof(IsSending)))
+                {
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
 
         #endregion
 
 
         #region command
-        private bool _isSending;
         public ICommand SendMessageCommand { get; }
         private async Task SendMessageAsync()
         {
             if (!CanSend()) return;
             var userMsg = InputText;
             ChatMessageViewModel reply = null;
-            _isSending = true;
-            CommandManager.InvalidateRequerySuggested();
+            IsSending = true;
             try
             {
                 AddMessage(userMsg, true);
@@ -99,15 +115,15 @@ namespace Agent.View.ViewModels
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine(ex);
+                var reason = string.IsNullOrWhiteSpace(ex.Message) ? "请重试" : ex.Message;
                 if (reply != null)
-                    reply.Message += "\n[输出中断，请重试]";
+                    reply.Message += $"\n[输出中断：{reason}]";
                 else
-                    AddMessage("回复失败，请重试", false);
+                    AddMessage($"回复失败：{reason}", false);
             }
             finally
             {
-                _isSending = false;
-                CommandManager.InvalidateRequerySuggested();
+                IsSending = false;
             }
 
         }
@@ -115,6 +131,13 @@ namespace Agent.View.ViewModels
         private void OpenSetting()
         {
             _view.OpenView<SettingViewModel>();
+        }
+
+        public ICommand ClearMessagesCommand { get; }
+        private void ClearMessages()
+        {
+            if (IsSending) return;
+            ChatMessages.Clear();
         }
 
         #endregion

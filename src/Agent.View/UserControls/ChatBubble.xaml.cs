@@ -1,17 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
 
 namespace Agent.View.UserControls
 {
@@ -23,6 +12,23 @@ namespace Agent.View.UserControls
         public ChatBubble()
         {
             InitializeComponent();
+        }
+
+        /// <summary>
+        /// 只读 TextBox 内部 ScrollViewer 会拦截鼠标滚轮，转发给外层消息列表 ScrollViewer 保证顺滑滚动。
+        /// </summary>
+        private void MessageContentBox_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (e.Handled)
+                return;
+
+            e.Handled = true;
+            var forwarded = new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+            {
+                RoutedEvent = UIElement.MouseWheelEvent,
+                Source = sender
+            };
+            RaiseEvent(forwarded);
         }
     }
 }

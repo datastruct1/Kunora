@@ -1,44 +1,35 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows;
+﻿using Agent.View.Controls;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
 
 namespace Agent.View.Views
 {
     /// <summary>
     /// MainView.xaml 的交互逻辑
     /// </summary>
-    public partial class MainView : Window
+    public partial class MainView : PortalWindow
     {
+        private bool _autoScrollToBottom = true;
+
         public MainView()
         {
             InitializeComponent();
         }
 
-        private void MinimizeWindow_Click(object sender, RoutedEventArgs e)
+        private void ChatScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
         {
-            WindowState = WindowState.Minimized;
-        }
+            if (!(sender is ScrollViewer scrollViewer))
+                return;
 
-        private void MaximizeRestoreWindow_Click(object sender, RoutedEventArgs e)
-        {
-            WindowState = WindowState == WindowState.Maximized
-                ? WindowState.Normal
-                : WindowState.Maximized;
-        }
-
-        private void CloseWindow_Click(object sender, RoutedEventArgs e)
-        {
-            Close();
+            // 用户手动滚动时，判断是否仍停留在底部附近
+            if (e.ExtentHeightChange == 0)
+            {
+                _autoScrollToBottom = scrollViewer.VerticalOffset >= scrollViewer.ScrollableHeight - 24;
+            }
+            // 内容流式增长且未手动向上翻阅时，自动贴底跟随
+            else if (_autoScrollToBottom)
+            {
+                scrollViewer.ScrollToEnd();
+            }
         }
     }
 }

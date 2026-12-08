@@ -1,194 +1,299 @@
-<Window
+<controls:PortalWindow
     x:Class="Agent.View.Views.MainView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+    xmlns:controls="clr-namespace:Agent.View.Controls"
     xmlns:uc="clr-namespace:Agent.View.UserControls"
     DataContext="{Binding MainViewModel, Source={StaticResource Locator}}"
     Title="Portal Agent"
-    Width="960"
-    Height="720"
-    MinWidth="650"
-    MinHeight="500"
-    WindowStyle="None"
-    ResizeMode="CanResize"
-    Background="{StaticResource WindowBrush}"
-    Foreground="{StaticResource TextBrush}"
-    FontFamily="Microsoft YaHei UI"
+    Subtitle="SIEMENS ENGINEERING WORKBENCH"
+    Width="940"
+    Height="680"
+    MinWidth="460"
+    MinHeight="480"
     WindowStartupLocation="CenterScreen">
-    <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome
-            CaptionHeight="46"
-            ResizeBorderThickness="6"
-            GlassFrameThickness="0"
-            CornerRadius="18"
-            UseAeroCaptionButtons="False"/>
-    </shell:WindowChrome.WindowChrome>
-    <uc:SmoothBorder
-        Background="{StaticResource WindowBrush}"
-        BorderBrush="#DDE4EF"
-        BorderThickness="1"
-        CornerRadius="18">
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="46"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-            <Grid Background="#FFFFFF">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel
-                    Orientation="Horizontal"
-                    VerticalAlignment="Center"
-                    Margin="18,0"
-                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Border Width="27" Height="27" CornerRadius="14" Margin="0,0,9,0">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#8A7CF4"/>
-                                <GradientStop Color="#54A5EA" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <TextBlock
-                            Text="✦"
-                            Foreground="White"
-                            FontSize="15"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"/>
-                    </Border>
-                    <TextBlock
-                        Text="Portal Agent"
-                        FontWeight="SemiBold"
-                        FontSize="12"
-                        Foreground="#26334A"
+
+    <!-- 标题栏右侧轻量工具区 -->
+    <controls:PortalWindow.TitleBarContent>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Button
+                Style="{StaticResource GhostButton}"
+                Command="{Binding ClearMessagesCommand}"
+                ToolTip="清空当前会话记录">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path
+                        Data="M 1.5,3 L 10.5,3 M 4,3 L 4,1.5 L 8,1.5 L 8,3 M 2.5,3 L 3,10.5 L 9,10.5 L 9.5,3"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.15"
+                        Width="12"
+                        Height="12"
+                        Margin="0,0,6,0"
                         VerticalAlignment="Center"/>
+                    <TextBlock Text="清空对话" VerticalAlignment="Center"/>
                 </StackPanel>
-                <StackPanel
-                    Grid.Column="1"
-                    Orientation="Horizontal"
-                    VerticalAlignment="Center"
-                    Margin="0,0,9,0"
-                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button
-                        Grid.Column="1"
-                        Content="供应商配置"
-                        Style="{StaticResource SecondaryButton}"
-                        Command="{Binding OpenSettingCommand}"
-                        VerticalAlignment="Center"
-                        shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
-                    <Button
-                        Style="{StaticResource WindowButton}"
-                        Content="—"
-                        Click="MinimizeWindow_Click"
-                        ToolTip="最小化"/>
-                    <Button Style="{StaticResource MaximizeWindowButton}" Click="MaximizeRestoreWindow_Click"/>
-                    <Button
-                        Style="{StaticResource CloseWindowButton}"
-                        Content="✕"
-                        Click="CloseWindow_Click"
-                        ToolTip="关闭"/>
+            </Button>
+
+            <Border
+                Width="1"
+                Height="14"
+                Background="{DynamicResource BorderDefaultBrush}"
+                Margin="4,0"/>
+
+            <Button
+                Style="{StaticResource GhostButton}"
+                Command="{Binding OpenSettingCommand}"
+                ToolTip="配置 API 接口与默认模型">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path
+                        Data="M 6,1.2 L 7,1.2 L 7.4,2.5 C 7.9,2.6 8.3,2.9 8.7,3.2 L 9.9,2.6 L 10.6,3.3 L 10,4.5 C 10.3,4.9 10.5,5.3 10.6,5.8 L 11.8,6.2 L 11.8,7.2 L 10.6,7.6 C 10.5,8.1 10.3,8.5 10,8.9 L 10.6,10.1 L 9.9,10.8 L 8.7,10.2 C 8.3,10.5 7.9,10.8 7.4,10.9 L 7,12.2 L 6,12.2 L 5.6,10.9 C 5.1,10.8 4.7,10.5 4.3,10.2 L 3.1,10.8 L 2.4,10.1 L 3,8.9 C 2.7,8.5 2.5,8.1 2.4,7.6 L 1.2,7.2 L 1.2,6.2 L 2.4,5.8 C 2.5,5.3 2.7,4.9 3,4.5 L 2.4,3.3 L 3.1,2.6 L 4.3,3.2 C 4.7,2.9 5.1,2.6 5.6,2.5 Z M 6.5,4.8 A 1.9,1.9 0 1 0 6.5,8.6 A 1.9,1.9 0 1 0 6.5,4.8 Z"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.05"
+                        Width="13"
+                        Height="13"
+                        Margin="0,0,6,0"
+                        VerticalAlignment="Center"/>
+                    <TextBlock Text="供应商配置" VerticalAlignment="Center"/>
                 </StackPanel>
-            </Grid>
-            <Grid Grid.Row="1" Margin="24,17,24,24">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <Grid Margin="0,0,0,18">
+            </Button>
+        </StackPanel>
+    </controls:PortalWindow.TitleBarContent>
+
+    <!-- 底部桌面 IDE 状态栏 -->
+    <controls:PortalWindow.StatusBarContent>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 运行状态指示 -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center">
+                    <Ellipse.Style>
+                        <Style TargetType="Ellipse">
+                            <Setter Property="Fill" Value="{DynamicResource StatusSuccessBrush}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSending}" Value="True">
+                                    <Setter Property="Fill" Value="{DynamicResource StatusWarningBrush}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Ellipse.Style>
+                </Ellipse>
+                <TextBlock FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextSecondaryBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="就绪"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSending}" Value="True">
+                                    <Setter Property="Text" Value="正在生成回复..."/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+
+            <!-- 分割线 -->
+            <Border
+                Grid.Column="1"
+                Width="1"
+                Height="12"
+                Background="{DynamicResource BorderDefaultBrush}"
+                Margin="12,0"/>
+
+            <!-- 当前模型信息 -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock
+                    Text="模型: "
+                    FontSize="{DynamicResource FontSizeCaption}"
+                    Foreground="{DynamicResource TextMutedBrush}"/>
+                <TextBlock
+                    Text="{Binding ModelName, FallbackValue=未选择模型, TargetNullValue=未选择模型}"
+                    FontFamily="{DynamicResource FontFamilyMono}"
+                    FontSize="{DynamicResource FontSizeCaption}"
+                    Foreground="{DynamicResource AccentTextBrush}"
+                    FontWeight="SemiBold"
+                    TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+
+            <!-- 右侧快捷键提示 -->
+            <TextBlock
+                Grid.Column="3"
+                Text="Enter 发送 · Shift+Enter 换行"
+                FontSize="{DynamicResource FontSizeCaption}"
+                Foreground="{DynamicResource TextMutedBrush}"
+                VerticalAlignment="Center"/>
+        </Grid>
+    </controls:PortalWindow.StatusBarContent>
+
+    <!-- 满铺工作台主体（无 Web 悬浮大卡片） -->
+    <Grid Background="{DynamicResource SurfacePrimaryBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 主对话工作区 -->
+        <Grid Grid.Row="0">
+            <ScrollViewer
+                x:Name="ChatScrollViewer"
+                VerticalScrollBarVisibility="Auto"
+                HorizontalScrollBarVisibility="Disabled"
+                ScrollChanged="ChatScrollViewer_ScrollChanged">
+                <ItemsControl
+                    ItemsSource="{Binding ChatMessages}"
+                    MaxWidth="920"
+                    Margin="20,16,20,12">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <uc:ChatBubble/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- 空会话工作台欢迎页 -->
+            <StackPanel
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                MaxWidth="420"
+                Margin="24">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Visible"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasMessages}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+
+                <Border
+                    Width="40"
+                    Height="40"
+                    CornerRadius="{DynamicResource RadiusMd}"
+                    Background="{DynamicResource AccentSoftBrush}"
+                    BorderBrush="{DynamicResource AccentBorderBrush}"
+                    BorderThickness="1"
+                    HorizontalAlignment="Center"
+                    Margin="0,0,0,14">
+                    <Path
+                        Data="M 6,17 L 6,7 L 13,7 C 15.6,7 17,8.4 17,10.6 C 17,12.8 15.6,14.2 13,14.2 L 9.5,14.2 L 9.5,17 M 18,17 L 22,17"
+                        Stroke="{DynamicResource AccentBrush}"
+                        StrokeThickness="2"
+                        StrokeStartLineCap="Square"
+                        StrokeEndLineCap="Square"
+                        Width="26"
+                        Height="24"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"/>
+                </Border>
+
+                <TextBlock
+                    Text="Portal Agent 工作台"
+                    FontSize="{DynamicResource FontSizeHeading}"
+                    FontWeight="SemiBold"
+                    Foreground="{DynamicResource TextPrimaryBrush}"
+                    HorizontalAlignment="Center"/>
+
+                <TextBlock
+                    Text="面向西门子工程场景的桌面智能体终端。先在右上角确认供应商与模型，即可开始对话。"
+                    FontSize="{DynamicResource FontSizeSmall}"
+                    Foreground="{DynamicResource TextMutedBrush}"
+                    TextWrapping="Wrap"
+                    TextAlignment="Center"
+                    LineHeight="20"
+                    Margin="0,8,0,16"/>
+
+                <Border
+                    Background="{DynamicResource SurfaceSecondaryBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource RadiusSm}"
+                    Padding="12,8"
+                    HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock
+                            Text="当前活动模型"
+                            FontSize="{DynamicResource FontSizeCaption}"
+                            Foreground="{DynamicResource TextMutedBrush}"
+                            Margin="0,0,8,0"/>
+                        <TextBlock
+                            Text="{Binding ModelName, FallbackValue=未选择模型, TargetNullValue=未选择模型}"
+                            FontFamily="{DynamicResource FontFamilyMono}"
+                            FontSize="{DynamicResource FontSizeCaption}"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource AccentTextBrush}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <!-- 底部停靠输入区（1px 上分割线） -->
+        <Border
+            Grid.Row="1"
+            Background="{DynamicResource SurfaceSecondaryBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="16,12">
+            <Border
+                MaxWidth="920"
+                Background="{DynamicResource SurfacePrimaryBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource RadiusSm}"
+                Padding="10,8,8,8">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}"/>
+                        <Style.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+
+                <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                </Grid>
-                <Border
-                    Grid.Row="1"
-                    Background="{StaticResource PanelBrush}"
-                    BorderBrush="{StaticResource LineBrush}"
-                    BorderThickness="1"
-                    CornerRadius="28"
-                    ClipToBounds="True">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,17">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="✦" Foreground="#7581E9" Margin="0,0,9,0"/>
-                                <TextBlock Text="对话空间" FontWeight="SemiBold" Foreground="#26334A"/>
-                                <TextBlock
-                                    Text="  /  CHAT"
-                                    Foreground="#98A3B5"
-                                    FontSize="10"
-                                    VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Border>
-                        
-                            <ScrollViewer Grid.Row="1"
-                                    VerticalScrollBarVisibility="Auto"
-                                    HorizontalScrollBarVisibility="Disabled"
-                                    Padding="18,16">
-                                <ItemsControl ItemsSource="{Binding ChatMessages}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <uc:ChatBubble/>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-                  
-                       
-                        
-                    </Grid>
-                </Border>
-                <Border
-                    Grid.Row="2"
-                    Background="#FFFFFF"
-                    BorderBrush="#DCE3EF"
-                    BorderThickness="1"
-                    CornerRadius="26"
-                    Margin="0,16,0,0"
-                    Padding="14">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBox
-                                Style="{StaticResource InputBox}"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                MinHeight="48"
-                                TextWrapping="Wrap"
-                                AcceptsReturn="True"
-                                VerticalScrollBarVisibility="Auto"
-                                MaxHeight="130"
-                                Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                            <Button
-                                Grid.Column="1"
-                                Content="⤴︎"
-                                Style="{StaticResource GlowButton}"
-                                Command="{Binding SendMessageCommand}"
-                                MinWidth="12"
-                                Margin="10,0,0,0"
-                                VerticalAlignment="Bottom"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
-                        </Grid>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <TextBlock Text="当前模型  " Foreground="{StaticResource MutedBrush}" FontSize="11"/>
-                            <TextBlock
-                                Text="{Binding ModelName, FallbackValue=请选择模型, TargetNullValue=请选择模型}"
-                                Foreground="#596BD5"
-                                FontSize="11"/>
+
+                    <TextBox
+                        Style="{StaticResource ComposerTextBox}"
+                        MinHeight="40"
+                        MaxHeight="140"
+                        controls:TextBoxHelper.Placeholder="输入工程问题、SCL 代码需求或调试指令…"
+                        controls:TextBoxHelper.EnterCommand="{Binding SendMessageCommand}"
+                        Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+
+                    <Button
+                        Grid.Column="1"
+                        Style="{StaticResource PrimaryButton}"
+                        Command="{Binding SendMessageCommand}"
+                        MinWidth="74"
+                        Margin="10,0,0,0"
+                        VerticalAlignment="Bottom">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="发送" VerticalAlignment="Center"/>
+                            <Path
+                                Data="M 1,5.5 L 10,5.5 M 6.5,2 L 10,5.5 L 6.5,9"
+                                Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                StrokeThickness="1.35"
+                                StrokeStartLineCap="Round"
+                                StrokeEndLineCap="Round"
+                                Width="11"
+                                Height="11"
+                                Margin="6,0,0,0"
+                                VerticalAlignment="Center"/>
                         </StackPanel>
-                    </StackPanel>
-                
-                </Border>
-            </Grid>
-        </Grid>
-    </uc:SmoothBorder>
-</Window>
+                    </Button>
+                </Grid>
+            </Border>
+        </Border>
+    </Grid>
+</controls:PortalWindow>

@@ -132,7 +132,13 @@ namespace Agent.View.Services
                             $"{response.ReasonPhrase}\n{responseText}");
                     }
                     var root = JObject.Parse(responseText);
-                    var content = (string)root["choices"]?[0]?["message"]["content"];
+                    var choices = root["choices"] as JArray;
+                    var firstChoice = choices != null && choices.Count > 0 ? choices[0] as JObject : null;
+                    var message = firstChoice?["message"] as JObject;
+                    var contentToken = message?["content"];
+                    var content = contentToken != null && contentToken.Type == JTokenType.String
+                        ? (string)contentToken
+                        : null;
 
                     if (string.IsNullOrWhiteSpace(content))
                         throw new InvalidOperationException("模型返回了空回复。");
@@ -205,6 +211,7 @@ namespace Agent.View.Services
                     using (var reader = new StreamReader(stream, Encoding.UTF8))
                     using (timeout.Token.Register(() => stream.Dispose()))
                     {
+                        var receivedFinishReason = false;
                         try
                         {
                             string line;
@@ -220,21 +227,64 @@ namespace Agent.View.Services
                                 if (string.IsNullOrEmpty(data))
                                     continue;
                                 // OpenAI 兼容接口常用的流结束标记
-                                if (data == "[DONE]")
+                                if (string.Equals(data, "[DONE]", StringComparison.OrdinalIgnoreCase))
                                     return;
-                                var json = JObject.Parse(data);
-                                // 常见格式：
-                                // choices[0].delta.content
-                                var content = (string)json["choices"]?[0]?["delta"]?["content"];
+                                // 忽略非 JSON 对象的心跳/扩展事件
+                                if (!data.StartsWith("{", StringComparison.Ordinal))
+                                    continue;
 
-                                if (!string.IsNullOrEmpty(content))
+                                var json = JObject.Parse(data);
+
+                                // 部分接口会在流中返回 error 对象
+                                var errorToken = json["error"];
+                                if (errorToken != null && errorToken.Type != JTokenType.Null)
                                 {
-                                    progress.Report(content);
+                                    var errMsg = errorToken is JObject errObj
+                                        ? (string)errObj["message"] ?? errObj.ToString(Formatting.None)
+                                        : errorToken.ToString();
+                                    throw new InvalidOperationException("模型服务返回错误：" + errMsg);
+                                }
+
+                                // 末尾 usage 统计帧常见 choices 为空数组 []，需安全跳过，避免索引越界
+                                var choices = json["choices"] as JArray;
+                                if (choices == null || choices.Count == 0)
+                                    continue;
+
+                                var firstChoice = choices[0] as JObject;
+                                if (firstChoice == null)
+                                    continue;
+
+                                var finishToken = firstChoice["finish_reason"];
+                                if (finishToken != null &&
+                                    finishToken.Type == JTokenType.String &&
+                                    !string.IsNullOrEmpty((string)finishToken))
+                                {
+                                    receivedFinishReason = true;
+                                }
+
+                                // 部分服务在结束帧会返回 "delta": null（JValue），不能直接按对象索引
+                                var delta = firstChoice["delta"] as JObject;
+                                if (delta == null)
+                                    continue;
+
+                                var contentToken = delta["content"];
+                                if (contentToken != null && contentToken.Type == JTokenType.String)
+                                {
+                                    var content = (string)contentToken;
+                                    if (!string.IsNullOrEmpty(content))
+                                    {
+                                        progress.Report(content);
+                                    }
                                 }
                             }
 
                             // 正常读取结束前若恰好发生取消，仍按取消处理。
                             timeout.Token.ThrowIfCancellationRequested();
+                        }
+                        catch (IOException) when (receivedFinishReason && !timeout.IsCancellationRequested)
+                        {
+                            // 已收到 finish_reason 后对端提前断开连接，视为正常完成
+                            return;
                         }
                         catch (Exception) when (timeout.IsCancellationRequested)
                         {

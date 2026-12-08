@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Agent.Core/Agent.Core.csproj" Id="31c3ff5e-68a3-420a-ba7f-71d999f5b2e1" />
     <Project Path="src/Agent.View/Agent.View.csproj" Id="f2dc41e9-3540-4317-9a9e-1beee633fa54" />
   </Folder>
 </Solution>

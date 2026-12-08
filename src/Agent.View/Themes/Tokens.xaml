@@ -1,0 +1,44 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- =========================================================================
+         PortalAgent 设计尺度 Tokens（字体、圆角、控件尺寸、间距）
+         微调指南：
+         - 想更硬朗（类似 TIA Portal / VS 经典）：把 RadiusSm 改成 2，RadiusMd 改成 4
+         - 想更柔和（类似 Windows 11 Fluent）：把 RadiusSm 改成 4，RadiusMd 改成 6
+         - 觉得界面太紧凑/太宽松：统一微调 FontSizeBody 与 ControlHeight
+         ========================================================================= -->
+
+    <!-- 字体族 -->
+    <FontFamily x:Key="FontFamilyBase">Segoe UI, Microsoft YaHei UI</FontFamily>
+    <FontFamily x:Key="FontFamilyMono">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
+
+    <!-- 字号阶梯 -->
+    <sys:Double x:Key="FontSizeCaption">11</sys:Double>
+    <sys:Double x:Key="FontSizeSmall">12</sys:Double>
+    <sys:Double x:Key="FontSizeBody">13</sys:Double>
+    <sys:Double x:Key="FontSizeSubtitle">14</sys:Double>
+    <sys:Double x:Key="FontSizeTitle">16</sys:Double>
+    <sys:Double x:Key="FontSizeHeading">18</sys:Double>
+
+    <!-- 桌面精准圆角（告别 Web 大圆角） -->
+    <CornerRadius x:Key="RadiusNone">0</CornerRadius>
+    <CornerRadius x:Key="RadiusXs">2</CornerRadius>
+    <CornerRadius x:Key="RadiusSm">4</CornerRadius>
+    <CornerRadius x:Key="RadiusMd">6</CornerRadius>
+
+    <!-- 核心结构尺寸 -->
+    <sys:Double x:Key="TitleBarHeight">36</sys:Double>
+    <sys:Double x:Key="StatusBarHeight">26</sys:Double>
+    <sys:Double x:Key="ControlHeight">32</sys:Double>
+    <sys:Double x:Key="ControlHeightSm">28</sys:Double>
+    <sys:Double x:Key="CaptionButtonWidth">44</sys:Double>
+
+    <!-- 常用内边距 -->
+    <Thickness x:Key="InputPadding">9,6</Thickness>
+    <Thickness x:Key="ButtonPadding">14,0</Thickness>
+    <Thickness x:Key="CompactButtonPadding">10,0</Thickness>
+
+</ResourceDictionary>

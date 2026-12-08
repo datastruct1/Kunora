@@ -1,30 +1,12 @@
-using System.Windows;
+using Agent.View.Controls;
 
 namespace Agent.View.Views
 {
-    public partial class SettingView : Window
+    public partial class SettingView : PortalWindow
     {
         public SettingView()
         {
             InitializeComponent();
-        }
-
-        private void MinimizeWindow_Click(object sender, RoutedEventArgs e)
-        {
-            WindowState = WindowState.Minimized;
-        }
-
-        private void MaximizeRestoreWindow_Click(object sender, RoutedEventArgs e)
-        {
-            WindowState = WindowState == WindowState.Maximized
-                ? WindowState.Normal
-                : WindowState.Maximized;
-
-        }
-
-        private void CloseWindow_Click(object sender, RoutedEventArgs e)
-        {
-            Close();
         }
     }
 }
