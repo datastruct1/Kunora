@@ -16,6 +16,8 @@ namespace Agent.View
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            AppearanceTheme.Initialize();
+
             var services = new ServiceCollection();
             
             services.AddSingleton<MainViewModel>();

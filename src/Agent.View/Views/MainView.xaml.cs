@@ -1,4 +1,4 @@
-﻿using Agent.View.Controls;
+using Agent.View.Controls;
 using System.Windows.Controls;
 
 namespace Agent.View.Views
