@@ -1,3 +1,7 @@
+using Agent.Core.Agent;
+using Agent.Core.LLM;
+using Agent.Core.Storage;
+using Agent.Core.Tools;
 using Agent.View.Services;
 using Agent.View.ViewModels;
 using Agent.View.Views;
@@ -29,7 +33,20 @@ namespace Agent.View
             services.AddTransient<SettingView>();
             // 后续的 ViewModel 和 Service，在这里手动注册即可。
 
-            services.AddSingleton<IAiService, AiService>();
+            services.AddSingleton<ILlmClient, OpenAiLlmClient>();
+            services.AddSingleton<ISessionStore, JsonSessionStore>();
+            services.AddSingleton(sp =>
+            {
+                var registry = new ToolRegistry();
+                registry.Register(new GetCurrentTimeTool());
+
+                // TODO: 在这里注册你自己实现的工具，例如：
+                 registry.Register(new ListDirectoryTool());
+                // registry.Register(new ReadFileTool());
+
+                return registry;
+            });
+            services.AddSingleton<AgentRunner>();
             services.AddSingleton<IViewService, ViewService>();
             services.AddSingleton<AiSettingStore>();
 

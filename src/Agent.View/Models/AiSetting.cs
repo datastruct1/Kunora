@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using Agent.Core.Models;
 
 namespace Agent.View.Models
 {
@@ -10,7 +6,18 @@ namespace Agent.View.Models
     {
         public string BaseUrl { get; set; } = string.Empty;
         public string ApiKey { get; set; } = string.Empty;
-        public string ModelId{ get; set; } = string.Empty;
+        public string ModelId { get; set; } = string.Empty;
         public int TimeOutSeconds { get; set; } = 120;
+
+        public LlmOptions ToLlmOptions()
+        {
+            return new LlmOptions
+            {
+                BaseUrl = BaseUrl,
+                ApiKey = ApiKey,
+                ModelId = ModelId,
+                TimeoutSeconds = TimeOutSeconds
+            };
+        }
     }
 }

@@ -1,8 +1,11 @@
+using Agent.Core.Agent;
+using Agent.Core.Models;
+using Agent.Core.Storage;
 using Agent.View.Base;
-using Agent.View.Models;
 using Agent.View.Services;
 using System;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
@@ -11,24 +14,26 @@ namespace Agent.View.ViewModels
     public class MainViewModel : ViewModelBase
     {
         private readonly IViewService _view;
-        private readonly IAiService _ai;
-        private readonly AiSettingStore _store;
-        public MainViewModel(IViewService view, IAiService ai, AiSettingStore store)
+        private readonly AgentRunner _agentRunner;
+        private readonly AiSettingStore _settingStore;
+        private readonly ISessionStore _sessionStore;
+
+        private ChatSession _currentSession;
+        private CancellationTokenSource _sendCts;
+
+        public MainViewModel(
+            IViewService view,
+            AgentRunner agentRunner,
+            AiSettingStore settingStore,
+            ISessionStore sessionStore)
         {
-
             _view = view;
-            _ai = ai;
-            _store = store;
+            _agentRunner = agentRunner;
+            _settingStore = settingStore;
+            _sessionStore = sessionStore;
 
-            _store.ActiveSettingChanged += OnActiveSettingChanged;
+            _settingStore.ActiveSettingChanged += OnActiveSettingChanged;
             RefreshModel();
-
-
-            SendMessageCommand = new RelayCommand(
-                async () => await SendMessageAsync(), CanSend);
-            OpenSettingCommand = new RelayCommand(OpenSetting);
-            ClearMessagesCommand = new RelayCommand(
-                ClearMessages, () => !IsSending && ChatMessages.Count > 0);
 
             ChatMessages = new ObservableCollection<ChatMessageViewModel>();
             ChatMessages.CollectionChanged += (s, e) =>
@@ -36,17 +41,24 @@ namespace Agent.View.ViewModels
                 OnPropertyChanged(nameof(HasMessages));
                 CommandManager.InvalidateRequerySuggested();
             };
+
+            SendMessageCommand = new RelayCommand(
+                async () => await SendMessageAsync(), CanSend);
+            StopCommand = new RelayCommand(
+                StopSending, () => IsSending);
+            OpenSettingCommand = new RelayCommand(OpenSetting);
+            ClearMessagesCommand = new RelayCommand(
+                StartNewSession, () => !IsSending && ChatMessages.Count > 0);
+
+            LoadInitialSession();
         }
 
+        #region Properties
 
-
-
-
-        #region property
         private string _inputText;
         public string InputText
         {
-            get { return _inputText; }
+            get => _inputText;
             set
             {
                 if (SetProperty(ref _inputText, value, nameof(InputText)))
@@ -55,14 +67,13 @@ namespace Agent.View.ViewModels
                 }
             }
         }
-        private string _modelName;
 
+        private string _modelName;
         public string ModelName
         {
             get => _modelName;
             set => SetProperty(ref _modelName, value, nameof(ModelName));
         }
-
 
         public ObservableCollection<ChatMessageViewModel> ChatMessages { get; }
 
@@ -83,111 +94,167 @@ namespace Agent.View.ViewModels
 
         #endregion
 
+        #region Commands
 
-        #region command
         public ICommand SendMessageCommand { get; }
+        public ICommand StopCommand { get; }
+        public ICommand OpenSettingCommand { get; }
+        public ICommand ClearMessagesCommand { get; }
+
         private async Task SendMessageAsync()
         {
             if (!CanSend()) return;
-            var userMsg = InputText;
-            ChatMessageViewModel reply = null;
+
+            var userText = InputText.Trim();
+            var setting = _settingStore.Load();
+            if (string.IsNullOrWhiteSpace(setting.BaseUrl) ||
+                string.IsNullOrWhiteSpace(setting.ApiKey) ||
+                string.IsNullOrWhiteSpace(setting.ModelId))
+            {
+                AddMessage(AgentMessage.Assistant("请先打开右上角「供应商配置」，填写 API 地址、API Key 并选择模型后保存。"));
+                return;
+            }
+
+            InputText = string.Empty;
             IsSending = true;
+
+            // 1. 记录用户消息
+            var userMessage = AgentMessage.User(userText);
+            AddMessage(userMessage);
+
+            if (_currentSession.Messages.Count == 1)
+            {
+                _currentSession.Title = userText.Length > 24
+                    ? userText.Substring(0, 24) + "..."
+                    : userText;
+            }
+
+            // 2. 创建展示用回复气泡（协议历史统一由 AgentRunner.RunAsync 维护）
+            var replyVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty));
+            ChatMessages.Add(replyVm);
+
+            var progress = new Progress<AgentEvent>(ev =>
+            {
+                switch (ev.Type)
+                {
+                    case AgentEventType.TextDelta:
+                        if (!string.IsNullOrEmpty(ev.TextDelta))
+                        {
+                            replyVm.Message += ev.TextDelta;
+                        }
+                        break;
+
+                    case AgentEventType.ToolCallStarted:
+                        if (!string.IsNullOrEmpty(replyVm.Message) && !replyVm.Message.EndsWith("\n"))
+                        {
+                            replyVm.Message += "\n";
+                        }
+                        replyVm.Message += $"[调用工具: {ev.ToolName}]\n";
+                        break;
+
+                    case AgentEventType.ToolCallCompleted:
+                        replyVm.Message += $"[工具完成: {ev.ToolName}]\n";
+                        break;
+                }
+            });
+
+            _sendCts = new CancellationTokenSource();
+
             try
             {
-                AddMessage(userMsg, true);
-                InputText = string.Empty;
-                reply = AddMessage(string.Empty, false);
-                var progress = new Progress<string>(chunk =>
-                {
-                    if (!string.IsNullOrEmpty(chunk))
-                        reply.Message += chunk;
-                });
-                var setting = _store.Load();
-                if (string.IsNullOrWhiteSpace(setting.BaseUrl) ||
-                    string.IsNullOrWhiteSpace(setting.ApiKey) ||
-                    string.IsNullOrWhiteSpace(setting.ModelId))
-                {
-                    throw new InvalidOperationException(
-                        "请先打开设置，填写 API 地址、API Key 并选择模型，然后保存。");
-                }
-                await _ai.SendMessageStreamAsync(setting, userMsg, progress);
+                await _agentRunner.RunAsync(
+                    setting.ToLlmOptions(),
+                    _currentSession,
+                    progress,
+                    _sendCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                var userCancelled = _sendCts.IsCancellationRequested;
+                replyVm.Message += userCancelled
+                    ? "\n[已停止生成]"
+                    : "\n[请求超时，请检查网络或重试]";
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine(ex);
                 var reason = string.IsNullOrWhiteSpace(ex.Message) ? "请重试" : ex.Message;
-                if (reply != null)
-                    reply.Message += $"\n[输出中断：{reason}]";
-                else
-                    AddMessage($"回复失败：{reason}", false);
+                replyVm.Message += $"\n[输出中断：{reason}]";
             }
             finally
             {
+                _sendCts.Dispose();
+                _sendCts = null;
                 IsSending = false;
-            }
 
+                if (string.IsNullOrWhiteSpace(replyVm.Message))
+                {
+                    ChatMessages.Remove(replyVm);
+                }
+
+                _sessionStore.Save(_currentSession);
+            }
         }
-        public ICommand OpenSettingCommand { get; }
+
+        private void StopSending()
+        {
+            _sendCts?.Cancel();
+        }
+
         private void OpenSetting()
         {
             _view.OpenView<SettingViewModel>();
         }
 
-        public ICommand ClearMessagesCommand { get; }
-        private void ClearMessages()
+        private void StartNewSession()
         {
             if (IsSending) return;
+
+            _currentSession = new ChatSession();
             ChatMessages.Clear();
         }
 
         #endregion
 
+        #region Helpers
 
-        #region function
         private bool CanSend()
         {
-            return !_isSending && !string.IsNullOrWhiteSpace(InputText);
+            return !IsSending && !string.IsNullOrWhiteSpace(InputText);
         }
-        private ChatMessageViewModel AddMessage(string msg, bool isUser)
+
+        private void LoadInitialSession()
         {
-            var message = new ChatMessage()
+            _currentSession = _sessionStore.LoadLatest() ?? new ChatSession();
+            ChatMessages.Clear();
+
+            foreach (var msg in _currentSession.Messages)
             {
-                IsUser = isUser,
-                Message = msg,
-                SendAt = DateTime.Now
-            };
-            var item = new ChatMessageViewModel(message);
-            ChatMessages.Add(item);
-            return item;
+                if (msg.Role == AgentRole.User ||
+                    (msg.Role == AgentRole.Assistant && !string.IsNullOrWhiteSpace(msg.Content)))
+                {
+                    ChatMessages.Add(new ChatMessageViewModel(msg));
+                }
+            }
+        }
+
+        private ChatMessageViewModel AddMessage(AgentMessage message)
+        {
+            _currentSession.Messages.Add(message);
+            var vm = new ChatMessageViewModel(message);
+            ChatMessages.Add(vm);
+            return vm;
         }
 
         private void OnActiveSettingChanged(object sender, EventArgs e)
         {
             RefreshModel();
         }
+
         private void RefreshModel()
         {
-            var modelId = _store.Load().ModelId;
+            var modelId = _settingStore.Load().ModelId;
             ModelName = string.IsNullOrWhiteSpace(modelId) ? "未选择模型" : modelId;
-        }
-        private async Task ReplyMessageStreamAsync(string userMsg, IProgress<string> progress)
-        {
-            var chunks = new[]
-            {
-                 "你好！",
-                 "\n你刚才输入的是：",
-                 userMsg,
-                 "\n\n",
-                 "现在演示流式输出。",
-                 "每收到一段文本，",
-                 "都会追加到同一个聊天气泡，",
-                 "而不是等全部完成后再显示。"
-            };
-            foreach (var c in chunks)
-            {
-                await Task.Delay(200);
-                progress.Report(c);
-            }
         }
 
         #endregion

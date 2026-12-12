@@ -10,11 +10,12 @@ namespace Agent.Core.Models
     public class AgentMessage
     {
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
-        public AgentRole Role;
+        public AgentRole Role { get; set; }
         public string Content { get; set; } = string.Empty;
-        public DateTime TimeStamp = DateTime.Now;
-        public List<ToolCall> ToolCalls = new List<ToolCall>();
-        //当role为tool时，关联自身的ToolCall.Id
+        public DateTime Timestamp { get; set; } = DateTime.Now;
+        public List<ToolCall> ToolCalls { get; set; } = new List<ToolCall>();
+
+        // 当 Role 为 Tool 时，关联对应的 ToolCall.Id
         public string ToolCallId { get; set; } = string.Empty;
 
         public static AgentMessage System(string content)
@@ -29,9 +30,14 @@ namespace Agent.Core.Models
         {
             return new AgentMessage { Role = AgentRole.Assistant, Content = content ?? string.Empty };
         }
-        public static AgentMessage ToolResult(string toolCallId,string content)
+        public static AgentMessage ToolResult(string toolCallId, string content)
         {
-            return new AgentMessage {Id = toolCallId, Role = AgentRole.Tool, Content = content ?? string.Empty };
+            return new AgentMessage
+            {
+                Role = AgentRole.Tool,
+                ToolCallId = toolCallId ?? string.Empty,
+                Content = content ?? string.Empty
+            };
         }
     }
 }

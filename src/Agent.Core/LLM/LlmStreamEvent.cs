@@ -32,7 +32,7 @@ namespace Agent.Core.LLM
                TextDelta = text,
             };
         }
-        public static LlmStreamEvent FromToolCall(int index,string id,string nameDelta,string argsDelta)
+        public static LlmStreamEvent FromToolCallDelta(int index, string id, string nameDelta, string argsDelta)
         {
             return new LlmStreamEvent
             {

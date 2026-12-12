@@ -1,31 +1,31 @@
-﻿using Agent.View.Base;
-using Agent.View.Models;
+﻿using Agent.Core.Models;
+using Agent.View.Base;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Agent.View.ViewModels
 {
-    public class ChatMessageViewModel:OnProperty
+    public class ChatMessageViewModel : OnProperty
     {
-        private readonly ChatMessage _chat;
+        private readonly AgentMessage _message;
 
-        public ChatMessageViewModel(ChatMessage chat)
+        public ChatMessageViewModel(AgentMessage message)
         {
-            _chat = chat ?? throw new ArgumentNullException(nameof(chat));
+            _message = message ?? throw new ArgumentNullException(nameof(message));
         }
-        public bool IsUser => _chat.IsUser;
-        public DateTime SendAt => _chat.SendAt;
+
+        public AgentMessage Model => _message;
+        public AgentRole Role => _message.Role;
+        public bool IsUser => _message.Role == AgentRole.User;
+        public DateTime SendAt => _message.Timestamp;
+
         public string Message
         {
-            get { return _chat.Message; }
+            get => _message.Content;
             set
             {
-                if (_chat.Message == value)
+                if (_message.Content == value)
                     return;
-                _chat.Message = value;
+                _message.Content = value;
                 OnPropertyChanged(nameof(Message));
             }
         }

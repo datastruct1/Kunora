@@ -271,27 +271,66 @@
                         controls:TextBoxHelper.EnterCommand="{Binding SendMessageCommand}"
                         Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 
-                    <Button
-                        Grid.Column="1"
-                        Style="{StaticResource PrimaryButton}"
-                        Command="{Binding SendMessageCommand}"
-                        MinWidth="74"
-                        Margin="10,0,0,0"
-                        VerticalAlignment="Bottom">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="发送" VerticalAlignment="Center"/>
-                            <Path
-                                Data="M 1,5.5 L 10,5.5 M 6.5,2 L 10,5.5 L 6.5,9"
-                                Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                StrokeThickness="1.35"
-                                StrokeStartLineCap="Round"
-                                StrokeEndLineCap="Round"
-                                Width="11"
-                                Height="11"
-                                Margin="6,0,0,0"
-                                VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
+                    <Grid Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Bottom">
+                        <!-- 空闲时显示：发送 -->
+                        <Button
+                            Command="{Binding SendMessageCommand}"
+                            MinWidth="74">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSending}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="发送" VerticalAlignment="Center"/>
+                                <Path
+                                    Data="M 1,5.5 L 10,5.5 M 6.5,2 L 10,5.5 L 6.5,9"
+                                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                    StrokeThickness="1.35"
+                                    StrokeStartLineCap="Round"
+                                    StrokeEndLineCap="Round"
+                                    Width="11"
+                                    Height="11"
+                                    Margin="6,0,0,0"
+                                    VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
+                        <!-- 生成中显示：停止 -->
+                        <Button
+                            Command="{Binding StopCommand}"
+                            MinWidth="74"
+                            ToolTip="中断当前流式输出">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource StatusDangerBrush}"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource StatusDangerBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSending}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Rectangle
+                                    Width="8"
+                                    Height="8"
+                                    RadiusX="1"
+                                    RadiusY="1"
+                                    Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                    Margin="0,0,6,0"
+                                    VerticalAlignment="Center"/>
+                                <TextBlock Text="停止" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
                 </Grid>
             </Border>
         </Border>

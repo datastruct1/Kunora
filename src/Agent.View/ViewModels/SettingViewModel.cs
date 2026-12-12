@@ -1,4 +1,6 @@
-﻿using Agent.View.Base;
+﻿using Agent.Core.LLM;
+using Agent.Core.Models;
+using Agent.View.Base;
 using Agent.View.Models;
 using Agent.View.Services;
 using System;
@@ -13,13 +15,13 @@ namespace Agent.View.ViewModels
 {
     public class SettingViewModel : ViewModelBase
     {
-        private readonly IAiService _ai;
+        private readonly ILlmClient _llm;
         private readonly AiSettingStore _store;
         private readonly IViewService _view;
         private bool _isGetting;
-        public SettingViewModel(IAiService ai, AiSettingStore store, IViewService view)
+        public SettingViewModel(ILlmClient llm, AiSettingStore store, IViewService view)
         {
-            _ai = ai ?? throw new ArgumentNullException(nameof(ai));
+            _llm = llm ?? throw new ArgumentNullException(nameof(llm));
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _view = view;
 
@@ -88,13 +90,13 @@ namespace Agent.View.ViewModels
             try
             {
                 StatusMessage = "正在获取模型……";
-                var setting = new AiSetting
+                var options = new LlmOptions
                 {
                     ApiKey = ApiKey,
                     BaseUrl = BaseUrl
                 };
                 var selectedModel = ModelId;
-                var models = await _ai.GetModelsAsync(setting);
+                var models = await _llm.GetModelsAsync(options);
                 AvaliableModels.Clear();
                 foreach (var m in models)
                     AvaliableModels.Add(m);
