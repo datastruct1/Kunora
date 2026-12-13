@@ -37,10 +37,10 @@ namespace Agent.Core.Tools
         {
             var path = (string)arguments?["path"];
             if (string.IsNullOrWhiteSpace(path))
-                return Task.FromResult($"错误：缺少目录路径{path}");
+                return Task.FromResult($"错误：缺少目录路径");
 
             if (!Directory.Exists(path))
-                return Task.FromResult("错误：目录不存在");
+                return Task.FromResult($"错误：目录不存在{path}");
 
             var count = 0;
             var sb = new StringBuilder();
