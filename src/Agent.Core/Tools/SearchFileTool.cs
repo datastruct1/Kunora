@@ -26,22 +26,16 @@ namespace Agent.Core.Tools
                     ["type"] = "string",
                     ["description"] = "要搜索的根目录绝对路径"
                 },
-                ["pattern"]=new JObject()
+                ["pattern"] = new JObject()
                 {
-                    ["type"]="string",
-                    ["description"]="文件名通配符,如*.cs，*scl，默认 *"
+                    ["type"] = "string",
+                    ["description"] = "文件名通配符,如*.cs，*scl，默认 *"
                 },
-                ["keyword"]=new JObject()
+                ["keyword"] = new JObject()
                 {
-                    ["type"]="string",
-                    ["description"]="可选，要搜索的文件内容关键字（不区分大小写）"
+                    ["type"] = "string",
+                    ["description"] = "可选，要搜索的文件内容关键字（不区分大小写）"
                 }
-            },
-            ["required"] = new JArray("path")["properties"]=new JObject
-            {
-                ["path"] = new JObject { ["type"] = "string", ["description"] = "要搜索的根目录绝对路径" },
-                ["pattern"] = new JObject { ["type"] = "string", ["description"] = "文件名通配符，如 *.cs、*.scl，默认 *" },
-                ["keyword"] = new JObject { ["type"] = "string", ["description"] = "可选，要搜索的文件内容关键字（不区分大小写）" }
             },
             ["required"] = new JArray("path")
         };
@@ -49,13 +43,13 @@ namespace Agent.Core.Tools
         {
             var path = ((string)arguments?["path"])?.Trim();
             var pattern = ((string)arguments?["pattern"])?.Trim();
-            if (string.IsNullOrWhiteSpace(pattern)) 
+            if (string.IsNullOrWhiteSpace(pattern))
                 pattern = "*";
             var keyword = (string)arguments?["keyword"];
             if (string.IsNullOrWhiteSpace(path))
                 return Task.FromResult("错误：缺少目录path");
             if (!Directory.Exists(path))
-                return Task.FromResult($"文件不存在{path}");
+                return Task.FromResult($"错误：目录{path}不存在");
             return Task.Run(() => Search(path, pattern, keyword, cancellationToken), cancellationToken);
         }
         private string Search(string path, string pattern, string keyword, CancellationToken cancellation)
@@ -70,8 +64,8 @@ namespace Agent.Core.Tools
             int matchCount = 0, scannedFiles = 0;
             bool truncated = false;
 
-            var files = new string[maxScannedFiles];
-            var subDir = new string[maxMatches];
+            string[] files = new string[maxScannedFiles];
+            string[] subDirs = new string[maxMatches];
             while (stack.Count > 0 && !truncated)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -79,7 +73,6 @@ namespace Agent.Core.Tools
                 try
                 {
                     files = Directory.GetFiles(currentDir, pattern);
-
                 }
                 catch (Exception)
                 {
@@ -105,7 +98,7 @@ namespace Agent.Core.Tools
                     }
                     else
                     {
-                        SearchInFile(f,keyword,sb,ref matchCount,maxMatches,maxFileBytes,cancellation);
+                        SearchInFile(f, keyword, sb, ref matchCount, maxMatches, maxFileBytes, cancellation);
                         if (matchCount >= maxMatches)
                         {
                             truncated = true;
@@ -117,18 +110,18 @@ namespace Agent.Core.Tools
                 {
                     try
                     {
-                        subDir = Directory.GetDirectories(currentDir);
+                        subDirs = Directory.GetDirectories(currentDir);
                     }
                     catch (Exception)
                     {
                         continue;
                     }
-                    foreach(var f in subDir)
+                    foreach (var sub in subDirs)
                     {
-                        var dirName = Path.GetFileName(f);
+                        var dirName = Path.GetFileName(sub);
                         if (!IgnoredDirs.Contains(dirName))
                         {
-                            stack.Push(f);
+                            stack.Push(sub);
                         }
                     }
                 }
@@ -144,10 +137,36 @@ namespace Agent.Core.Tools
 
             return sb.ToString();
         }
-        private void SearchInFile(string file,string keyword,StringBuilder sb,
-            ref int matchCount,int maxMatches,int maxFileBytes,CancellationToken cancellationToken)
+        private void SearchInFile(string file, string keyword, StringBuilder sb,
+            ref int matchCount, int maxMatches, int maxFileBytes, CancellationToken cancellationToken)
         {
             var extension = Path.GetExtension(file);
+            if (BinaryExtensions.Contains(extension)) return;
+            try
+            {
+                if (new FileInfo(file).Length > maxFileBytes) return;
+                var lineNo = 0;
+                foreach (var line in File.ReadLines(file, Encoding.UTF8))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    lineNo++;
+                    if (line.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        var snippet = line.Trim();
+                        if (snippet.Length > 200)
+                            snippet = snippet.Substring(0, 200) + "...";
+                        sb.AppendLine($"{file}:{lineNo}:{snippet}");
+                        matchCount++;
+                        if (matchCount >= maxMatches)
+                            return;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception) { }
 
         }
         private static readonly HashSet<string> IgnoredDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
