@@ -31,7 +31,7 @@ namespace Agent.Core.Tools
 
         public Task<string> ExecuteAsync(JObject arguments, CancellationToken cancellationToken = default)
         {
-            var path = (string)arguments["path"];
+            var path = (string)arguments?["path"];
             if (string.IsNullOrWhiteSpace(path))
                 return Task.FromResult("缺少目录路径 path");
             if (!File.Exists(path))
@@ -43,7 +43,7 @@ namespace Agent.Core.Tools
             if (string.IsNullOrEmpty(content))
                 return Task.FromResult("文件内容为空");
             const int maxChars = 8000;
-            if (fileLength > maxChars)
+            if (content.Length > maxChars)
                 content = content.Substring(0, maxChars) + "\n...[内容过长，已截断]";
             return Task.FromResult(content);
         }

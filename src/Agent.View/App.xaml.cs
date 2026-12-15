@@ -23,12 +23,12 @@ namespace Agent.View
             AppearanceTheme.Initialize();
 
             var services = new ServiceCollection();
-            
+
             services.AddSingleton<MainViewModel>();
             services.AddTransient<SettingViewModel>();
-            
-            
-            
+
+
+
             services.AddTransient<MainView>();
             services.AddTransient<SettingView>();
             // 后续的 ViewModel 和 Service，在这里手动注册即可。
@@ -40,9 +40,10 @@ namespace Agent.View
                 var registry = new ToolRegistry();
                 registry.Register(new GetCurrentTimeTool());
 
-                // TODO: 在这里注册你自己实现的工具，例如：
-                 registry.Register(new ListDirectoryTool());
-                // registry.Register(new ReadFileTool());
+                //在这里注册你自己实现的工具，例如：
+                registry.Register(new ListDirectoryTool());
+                registry.Register(new ReadFileTool());
+                registry.Register(new SearchFileTool());
 
                 return registry;
             });

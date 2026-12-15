@@ -13,7 +13,7 @@ namespace Agent.Core.Tools
     {
         public string Name => "list_directory";
 
-        public string Description => "获取当前本机的文件路径所有内容";
+        public string Description => "列出指定目录下一级的子文件夹与文件名称（不递归）";
 
         public ToolRiskLevel RiskLevel => ToolRiskLevel.ReadOnly;
 
@@ -48,7 +48,7 @@ namespace Agent.Core.Tools
 
             foreach (var dir in Directory.GetDirectories(path))
             {
-                if (count > maxItems)
+                if (count >= maxItems)
                 {
                     sb.Append("...结果过多，已被截断");
                     break;
