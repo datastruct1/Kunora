@@ -23,3 +23,6 @@ Thumbs.db
 ai-settings.json
 appsettings.local.json
 *.secrets.json
+
+# Test output
+_test_out/

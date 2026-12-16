@@ -1,0 +1,85 @@
+﻿using Newtonsoft.Json.Linq;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Agent.Core.Tools
+{
+    public class WriteFileTool : IAgentTool
+    {
+        public string Name => "write_file";
+
+        public string Description => "将完整文本内容写入指定本地文件。支持自动创建不存在的父目录；当目标文件已存在时默认拒绝覆盖，除非显式传入 overwrite=true。";
+
+        public ToolRiskLevel RiskLevel => ToolRiskLevel.Write;
+
+        public JObject ParametersSchema => new JObject()
+        {
+            ["type"] = "object",
+            ["properties"] = new JObject()
+            {
+                ["path"] = new JObject()
+                {
+                    ["type"] = "string",
+                    ["description"] = "要写入的目标文件绝对路径"
+                },
+                ["content"] = new JObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "要写入的目标文件的完整文本内容"
+                },
+                ["overwrite"] = new JObject
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "目标文件已存在时，是否允许覆盖，默认为false"
+                }
+            },
+            ["required"] = new JArray("path", "content")
+        };
+        public Task<string> ExecuteAsync(JObject arguments, CancellationToken cancellationToken = default)
+        {
+            var path = ((string)arguments?["path"])?.Trim();
+            if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path))
+            {
+                return Task.FromResult("错误：缺少目录path");
+            }
+            if (Directory.Exists(path))
+            {
+                return Task.FromResult($"错误：目标路径是文件夹而非文件：{path}");
+            }
+            var contentToken = arguments?["content"];
+            if (contentToken == null || contentToken.Type == JTokenType.Null)
+            {
+                return Task.FromResult("错误：缺少参数 content。");
+            }
+            var content = (string)arguments?["content"] ?? string.Empty;
+            var overwrite = arguments?["overwrite"]?.Value<bool>() ?? false;
+            var existed = File.Exists(path);
+            if (existed && !overwrite)
+            {
+                return Task.FromResult($"错误：目标文件已存在，为防误覆盖已中止；若确认覆盖请将 overwrite 设为 true。");
+            }
+            var dir = Path.GetDirectoryName(path);
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(dir))
+                    Directory.CreateDirectory(dir);
+                File.WriteAllText(path, content, Encoding.UTF8);
+                var lineCount = content.Length == 0 ? 0 : content.Split('\n').Length;
+                var action = existed ? "覆盖" : "新建";
+                return Task.FromResult($"写入成功（{action}）：{path}，共 {lineCount} 行，{content.Length} 字符。");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Task.FromResult($"错误：没有写入权限：{ex.Message}");
+            }
+            catch (IOException ex)
+            {
+                return Task.FromResult($"错误：写入文件失败：{ex.Message}");
+            }
+        }
+    }
+}
