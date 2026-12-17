@@ -33,6 +33,8 @@ namespace Agent.View
             services.AddTransient<SettingView>();
             // 后续的 ViewModel 和 Service，在这里手动注册即可。
 
+
+            services.AddSingleton<IToolApprovalService, WpfToolApprovalService>();
             services.AddSingleton<ILlmClient, OpenAiLlmClient>();
             services.AddSingleton<ISessionStore, JsonSessionStore>();
             services.AddSingleton(sp =>

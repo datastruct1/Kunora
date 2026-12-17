@@ -83,7 +83,8 @@
 ### 任务 2：人工审批闸门（`IToolApprovalService` + `AgentRunner` + WPF 弹窗）
 
 > [!IMPORTANT]
-> `ToolRiskLevel` 已经在 [ToolRiskLevel.cs](file:///e:/PortalAgent/src/Agent.Core/Tools/ToolRiskLevel.cs) 中定义好了，本任务就是让它真正生效，拦截所有 `Write` 和 `Dangerous` 操作。
+> `ToolRiskLevel` 已经在 [ToolRiskLevel.cs](file:///e:/PortalAgent/src/Agent.Core/Tools/ToolRiskLevel.cs) 
+中定义好了，本任务就是让它真正生效，拦截所有 `Write` 和 `Dangerous` 操作。
 
 #### 1. Core 层接口：`src/Agent.Core/Tools/IToolApprovalService.cs`
 定义极简异步接口：

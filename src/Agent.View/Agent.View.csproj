@@ -85,6 +85,7 @@
     <Compile Include="Services\AiSettingStore.cs" />
     <Compile Include="Services\AppearanceTheme.cs" />
     <Compile Include="Services\IViewService.cs" />
+    <Compile Include="Services\WpfToolApprovalService.cs" />
     <Compile Include="UserControls\ChatBubble.xaml.cs">
       <DependentUpon>ChatBubble.xaml</DependentUpon>
     </Compile>

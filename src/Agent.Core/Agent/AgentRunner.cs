@@ -18,13 +18,15 @@ namespace Agent.Core.Agent
     {
         private readonly ILlmClient _llm;
         private readonly ToolRegistry _tools;
+        private readonly IToolApprovalService _toolApprovalService;
 
         public int MaxSteps { get; set; } = 10;
 
-        public AgentRunner(ILlmClient llm, ToolRegistry tools)
+        public AgentRunner(ILlmClient llm, ToolRegistry tools, IToolApprovalService toolApprovalService = null)
         {
             _llm = llm ?? throw new ArgumentNullException(nameof(llm));
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
+            _toolApprovalService = toolApprovalService;
         }
 
         public async Task RunAsync(
@@ -105,6 +107,20 @@ namespace Agent.Core.Agent
                     cancellationToken.ThrowIfCancellationRequested();
 
                     progress?.Report(AgentEvent.ToolStarted(tc.Name, tc.ArgumentsJson));
+                    if (_tools.TryGet(tc.Name, out var tool)
+                        && tool.RiskLevel != ToolRiskLevel.ReadOnly
+                        && _toolApprovalService != null)
+                    {
+                        var approvaled = await _toolApprovalService
+                            .ApprovalAsync(tc, tool.RiskLevel, cancellationToken).ConfigureAwait(false);
+                        if (!approvaled)
+                        {
+                            const string deniedMsg = "错误：用户拒绝了本次工具调用，请勿强制重试，请向用户确认或改用其他方案。";
+                            progress?.Report(AgentEvent.ToolCompleted(tc.Name, "[用户已拒绝执行]"));
+                            toolResultMessages.Add(AgentMessage.ToolResult(tc.Id, deniedMsg));
+                            continue;
+                        }
+                    }
                     var result = await _tools.ExecuteAsync(tc.Name, tc.ArgumentsJson, cancellationToken)
                         .ConfigureAwait(false);
                     progress?.Report(AgentEvent.ToolCompleted(tc.Name, result));
