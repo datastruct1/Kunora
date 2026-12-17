@@ -89,10 +89,19 @@
       <DependentUpon>ChatBubble.xaml</DependentUpon>
     </Compile>
     <Compile Include="UserControls\SmoothBorder.cs" />
+    <Compile Include="UserControls\ThinkingBubble.xaml.cs">
+      <DependentUpon>ThinkingBubble.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UserControls\ToolCallBubble.xaml.cs">
+      <DependentUpon>ToolCallBubble.xaml</DependentUpon>
+    </Compile>
     <Compile Include="ViewModelLocator.cs" />
+    <Compile Include="ViewModels\ChatItemViewModel.cs" />
     <Compile Include="ViewModels\ChatMessageViewModel.cs" />
     <Compile Include="ViewModels\MainViewModel.cs" />
     <Compile Include="ViewModels\SettingViewModel.cs" />
+    <Compile Include="ViewModels\ThinkingItemViewModel.cs" />
+    <Compile Include="ViewModels\ToolCallItemViewModel.cs" />
     <Compile Include="ViewModels\ViewModelBase.cs" />
     <Compile Include="Views\MainView.xaml.cs">
       <DependentUpon>MainView.xaml</DependentUpon>
@@ -162,6 +171,14 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="UserControls\ChatBubble.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="UserControls\ThinkingBubble.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="UserControls\ToolCallBubble.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

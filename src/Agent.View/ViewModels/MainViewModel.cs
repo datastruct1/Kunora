@@ -4,6 +4,7 @@ using Agent.Core.Storage;
 using Agent.View.Base;
 using Agent.View.Services;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,7 +36,7 @@ namespace Agent.View.ViewModels
             _settingStore.ActiveSettingChanged += OnActiveSettingChanged;
             RefreshModel();
 
-            ChatMessages = new ObservableCollection<ChatMessageViewModel>();
+            ChatMessages = new ObservableCollection<ChatItemViewModel>();
             ChatMessages.CollectionChanged += (s, e) =>
             {
                 OnPropertyChanged(nameof(HasMessages));
@@ -75,7 +76,7 @@ namespace Agent.View.ViewModels
             set => SetProperty(ref _modelName, value, nameof(ModelName));
         }
 
-        public ObservableCollection<ChatMessageViewModel> ChatMessages { get; }
+        public ObservableCollection<ChatItemViewModel> ChatMessages { get; }
 
         public bool HasMessages => ChatMessages.Count > 0;
 
@@ -129,31 +130,74 @@ namespace Agent.View.ViewModels
                     : userText;
             }
 
-            // 2. 创建展示用回复气泡（协议历史统一由 AgentRunner.RunAsync 维护）
-            var replyVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty));
-            ChatMessages.Add(replyVm);
+            // 2. 展示用气泡按“思考过程 / 工具调用 / 回答”拆分为独立气泡（协议历史统一由 AgentRunner.RunAsync 维护）
+            ThinkingItemViewModel activeThinkingVm = null;
+            ChatMessageViewModel activeAssistantVm = null;
+            ToolCallItemViewModel activeToolVm = null;
 
             var progress = new Progress<AgentEvent>(ev =>
             {
                 switch (ev.Type)
                 {
+                    case AgentEventType.ReasoningDelta:
+                        if (!string.IsNullOrEmpty(ev.ReasoningDelta))
+                        {
+                            if (activeThinkingVm == null)
+                            {
+                                activeThinkingVm = new ThinkingItemViewModel();
+                                ChatMessages.Add(activeThinkingVm);
+                            }
+                            activeThinkingVm.Append(ev.ReasoningDelta);
+                        }
+                        break;
+
                     case AgentEventType.TextDelta:
                         if (!string.IsNullOrEmpty(ev.TextDelta))
                         {
-                            replyVm.Message += ev.TextDelta;
+                            if (activeThinkingVm != null)
+                            {
+                                activeThinkingVm.Finish();
+                                activeThinkingVm = null;
+                            }
+
+                            if (activeAssistantVm == null)
+                            {
+                                activeAssistantVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty));
+                                ChatMessages.Add(activeAssistantVm);
+                            }
+                            activeAssistantVm.Message += ev.TextDelta;
                         }
                         break;
 
                     case AgentEventType.ToolCallStarted:
-                        if (!string.IsNullOrEmpty(replyVm.Message) && !replyVm.Message.EndsWith("\n"))
+                        if (activeThinkingVm != null)
                         {
-                            replyVm.Message += "\n";
+                            activeThinkingVm.Finish();
+                            activeThinkingVm = null;
                         }
-                        replyVm.Message += $"[调用工具: {ev.ToolName}]\n";
+
+                        if (activeAssistantVm != null && string.IsNullOrWhiteSpace(activeAssistantVm.Message))
+                        {
+                            ChatMessages.Remove(activeAssistantVm);
+                        }
+                        activeAssistantVm = null;
+
+                        activeToolVm = new ToolCallItemViewModel(ev.ToolName, ev.ToolArgumentsJson);
+                        ChatMessages.Add(activeToolVm);
                         break;
 
                     case AgentEventType.ToolCallCompleted:
-                        replyVm.Message += $"[工具完成: {ev.ToolName}]\n";
+                        if (activeToolVm != null)
+                        {
+                            activeToolVm.Complete(ev.ToolResult);
+                            activeToolVm = null;
+                        }
+                        else
+                        {
+                            var fallbackToolVm = new ToolCallItemViewModel(ev.ToolName, string.Empty);
+                            fallbackToolVm.Complete(ev.ToolResult);
+                            ChatMessages.Add(fallbackToolVm);
+                        }
                         break;
                 }
             });
@@ -171,7 +215,12 @@ namespace Agent.View.ViewModels
             catch (OperationCanceledException)
             {
                 var userCancelled = _sendCts.IsCancellationRequested;
-                replyVm.Message += userCancelled
+                if (activeAssistantVm == null)
+                {
+                    activeAssistantVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty));
+                    ChatMessages.Add(activeAssistantVm);
+                }
+                activeAssistantVm.Message += userCancelled
                     ? "\n[已停止生成]"
                     : "\n[请求超时，请检查网络或重试]";
             }
@@ -179,7 +228,12 @@ namespace Agent.View.ViewModels
             {
                 System.Diagnostics.Debug.WriteLine(ex);
                 var reason = string.IsNullOrWhiteSpace(ex.Message) ? "请重试" : ex.Message;
-                replyVm.Message += $"\n[输出中断：{reason}]";
+                if (activeAssistantVm == null)
+                {
+                    activeAssistantVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty));
+                    ChatMessages.Add(activeAssistantVm);
+                }
+                activeAssistantVm.Message += $"\n[输出中断：{reason}]";
             }
             finally
             {
@@ -187,9 +241,11 @@ namespace Agent.View.ViewModels
                 _sendCts = null;
                 IsSending = false;
 
-                if (string.IsNullOrWhiteSpace(replyVm.Message))
+                activeThinkingVm?.Finish();
+
+                if (activeAssistantVm != null && string.IsNullOrWhiteSpace(activeAssistantVm.Message))
                 {
-                    ChatMessages.Remove(replyVm);
+                    ChatMessages.Remove(activeAssistantVm);
                 }
 
                 _sessionStore.Save(_currentSession);
@@ -228,12 +284,41 @@ namespace Agent.View.ViewModels
             _currentSession = _sessionStore.LoadLatest() ?? new ChatSession();
             ChatMessages.Clear();
 
+            // 建立 ToolCallId -> 执行结果 的映射，恢复历史工具调用折叠气泡
+            var toolResultMap = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var msg in _currentSession.Messages)
             {
-                if (msg.Role == AgentRole.User ||
-                    (msg.Role == AgentRole.Assistant && !string.IsNullOrWhiteSpace(msg.Content)))
+                if (msg.Role == AgentRole.Tool && !string.IsNullOrEmpty(msg.ToolCallId))
+                {
+                    toolResultMap[msg.ToolCallId] = msg.Content;
+                }
+            }
+
+            foreach (var msg in _currentSession.Messages)
+            {
+                if (msg.Role == AgentRole.User)
                 {
                     ChatMessages.Add(new ChatMessageViewModel(msg));
+                }
+                else if (msg.Role == AgentRole.Assistant)
+                {
+                    if (!string.IsNullOrWhiteSpace(msg.Content))
+                    {
+                        ChatMessages.Add(new ChatMessageViewModel(msg));
+                    }
+
+                    if (msg.ToolCalls != null)
+                    {
+                        foreach (var tc in msg.ToolCalls)
+                        {
+                            var toolVm = new ToolCallItemViewModel(tc.Name, tc.ArgumentsJson, msg.Timestamp);
+                            var result = toolResultMap.TryGetValue(tc.Id, out var found)
+                                ? found
+                                : "未记录返回结果";
+                            toolVm.Complete(result);
+                            ChatMessages.Add(toolVm);
+                        }
+                    }
                 }
             }
         }

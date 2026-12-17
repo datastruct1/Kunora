@@ -3,6 +3,7 @@ namespace Agent.Core.Agent
     public enum AgentEventType
     {
         TextDelta,
+        ReasoningDelta,
         ToolCallStarted,
         ToolCallCompleted
     }
@@ -14,6 +15,7 @@ namespace Agent.Core.Agent
     {
         public AgentEventType Type { get; set; }
         public string TextDelta { get; set; }
+        public string ReasoningDelta { get; set; }
         public string ToolName { get; set; }
         public string ToolArgumentsJson { get; set; }
         public string ToolResult { get; set; }
@@ -24,6 +26,15 @@ namespace Agent.Core.Agent
             {
                 Type = AgentEventType.TextDelta,
                 TextDelta = text
+            };
+        }
+
+        public static AgentEvent FromReasoning(string reasoning)
+        {
+            return new AgentEvent
+            {
+                Type = AgentEventType.ReasoningDelta,
+                ReasoningDelta = reasoning
             };
         }
 

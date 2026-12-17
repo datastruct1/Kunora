@@ -139,10 +139,18 @@ namespace Agent.Core.LLM
                                 if (firstChoice == null)
                                     continue;
 
-                                // 1. 解析文本与工具调用增量
+                                // 1. 解析思考过程、文本与工具调用增量
                                 var delta = firstChoice["delta"] as JObject;
                                 if (delta != null)
                                 {
+                                    var reasoningToken = delta["reasoning_content"] ?? delta["reasoning"];
+                                    if (reasoningToken != null && reasoningToken.Type == JTokenType.String)
+                                    {
+                                        var reasoning = (string)reasoningToken;
+                                        if (!string.IsNullOrEmpty(reasoning))
+                                            progress.Report(LlmStreamEvent.FromReasoning(reasoning));
+                                    }
+
                                     var contentToken = delta["content"];
                                     if (contentToken != null && contentToken.Type == JTokenType.String)
                                     {

@@ -1,10 +1,9 @@
 ﻿using Agent.Core.Models;
-using Agent.View.Base;
 using System;
 
 namespace Agent.View.ViewModels
 {
-    public class ChatMessageViewModel : OnProperty
+    public class ChatMessageViewModel : ChatItemViewModel
     {
         private readonly AgentMessage _message;
 
@@ -16,7 +15,7 @@ namespace Agent.View.ViewModels
         public AgentMessage Model => _message;
         public AgentRole Role => _message.Role;
         public bool IsUser => _message.Role == AgentRole.User;
-        public DateTime SendAt => _message.Timestamp;
+        public override DateTime SendAt => _message.Timestamp;
 
         public string Message
         {

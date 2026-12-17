@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="clr-namespace:Agent.View.Controls"
     xmlns:uc="clr-namespace:Agent.View.UserControls"
+    xmlns:vm="clr-namespace:Agent.View.ViewModels"
     DataContext="{Binding MainViewModel, Source={StaticResource Locator}}"
     Title="Portal Agent"
     Subtitle="SIEMENS ENGINEERING WORKBENCH"
@@ -147,11 +148,17 @@
                     ItemsSource="{Binding ChatMessages}"
                     MaxWidth="920"
                     Margin="20,16,20,12">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                    <ItemsControl.Resources>
+                        <DataTemplate DataType="{x:Type vm:ChatMessageViewModel}">
                             <uc:ChatBubble/>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:ThinkingItemViewModel}">
+                            <uc:ThinkingBubble/>
+                        </DataTemplate>
+                        <DataTemplate DataType="{x:Type vm:ToolCallItemViewModel}">
+                            <uc:ToolCallBubble/>
+                        </DataTemplate>
+                    </ItemsControl.Resources>
                 </ItemsControl>
             </ScrollViewer>
 

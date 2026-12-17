@@ -7,6 +7,7 @@ namespace Agent.Core.LLM
     public enum LlmStreamEventType
     {
         TextDelta,
+        ReasoningDelta,
         ToolCallDelta,
         Finished
     }
@@ -15,6 +16,9 @@ namespace Agent.Core.LLM
         public LlmStreamEventType Type { get; set; }
         // Type == TextDelta
         public string TextDelta { get; set; }
+
+        // Type == ReasoningDelta
+        public string ReasoningDelta { get; set; }
        
         // Type == ToolCallDelta（流式下参数 JSON 是分片到达的，靠 ToolCallIndex 拼接）
         public int ToolCallIndex { get; set; }
@@ -30,6 +34,15 @@ namespace Agent.Core.LLM
             {
                Type = LlmStreamEventType.TextDelta,
                TextDelta = text,
+            };
+        }
+
+        public static LlmStreamEvent FromReasoning(string reasoning)
+        {
+            return new LlmStreamEvent
+            {
+                Type = LlmStreamEventType.ReasoningDelta,
+                ReasoningDelta = reasoning
             };
         }
         public static LlmStreamEvent FromToolCallDelta(int index, string id, string nameDelta, string argsDelta)

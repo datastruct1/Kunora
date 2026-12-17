@@ -59,7 +59,11 @@ namespace Agent.Core.Agent
                 // 注意：这里用同步 SyncProgress，确保 StreamChatAsync 返回时数据已经 100% 收集完毕
                 var streamCollector = new SyncProgress<LlmStreamEvent>(ev =>
                 {
-                    if (ev.Type == LlmStreamEventType.TextDelta && !string.IsNullOrEmpty(ev.TextDelta))
+                    if (ev.Type == LlmStreamEventType.ReasoningDelta && !string.IsNullOrEmpty(ev.ReasoningDelta))
+                    {
+                        progress?.Report(AgentEvent.FromReasoning(ev.ReasoningDelta));
+                    }
+                    else if (ev.Type == LlmStreamEventType.TextDelta && !string.IsNullOrEmpty(ev.TextDelta))
                     {
                         textBuilder.Append(ev.TextDelta);
                         progress?.Report(AgentEvent.FromText(ev.TextDelta));
