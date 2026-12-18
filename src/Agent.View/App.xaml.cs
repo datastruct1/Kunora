@@ -48,6 +48,7 @@ namespace Agent.View
                 registry.Register(new SearchFileTool());
                 registry.Register(new WriteFileTool());
                 registry.Register(new EditFileTool());
+                registry.Register(new DeleteFileTool());
 
                 return registry;
             });

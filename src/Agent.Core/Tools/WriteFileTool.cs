@@ -74,11 +74,15 @@ namespace Agent.Core.Tools
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Task.FromResult($"错误：没有写入权限：{ex.Message}");
+                return Task.FromResult($"错误：没有删除权限或文件为只读：{ex.Message}");
             }
             catch (IOException ex)
             {
-                return Task.FromResult($"错误：写入文件失败：{ex.Message}");
+                return Task.FromResult($"错误：删除失败，文件可能正在被占用：{ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult($"错误：删除文件时发生异常：{ex.Message}");
             }
         }
     }
