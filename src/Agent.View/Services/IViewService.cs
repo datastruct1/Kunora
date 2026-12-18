@@ -21,7 +21,6 @@ namespace Agent.View.Services
     {
         private static readonly Dictionary<Type, Type> _vmToView = new Dictionary<Type, Type>()
         {
-            [typeof(SettingViewModel)] = typeof(SettingView),
             [typeof(MainViewModel)] = typeof(MainView),
         };
         private readonly IServiceProvider _sp;

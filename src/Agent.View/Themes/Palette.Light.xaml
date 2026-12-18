@@ -54,9 +54,16 @@
     <Color x:Key="ScrollThumbPressedColor">#7C8B9C</Color>
 
     <!-- 对话角色区配色 -->
-    <Color x:Key="UserMessageBackgroundColor">#F2F6F9</Color>
-    <Color x:Key="UserMessageBorderColor">#DCE5ED</Color>
+    <Color x:Key="UserMessageBackgroundColor">#E5F3F3</Color>
+    <Color x:Key="UserMessageBorderColor">#B8DDDD</Color>
     <Color x:Key="AssistantMessageBackgroundColor">#FFFFFF</Color>
+
+    <!-- 代码块与行内代码配色 -->
+    <Color x:Key="CodeBlockBackgroundColor">#F5F7FA</Color>
+    <Color x:Key="CodeBlockHeaderColor">#E9EEF3</Color>
+    <Color x:Key="CodeBlockBorderColor">#D3DCE5</Color>
+    <Color x:Key="InlineCodeBackgroundColor">#ECF1F5</Color>
+    <Color x:Key="InlineCodeForegroundColor">#005F5F</Color>
 
     <!-- ======================= 对应画刷（供控件绑定） ======================= -->
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}"/>
@@ -99,5 +106,11 @@
     <SolidColorBrush x:Key="UserMessageBackgroundBrush" Color="{StaticResource UserMessageBackgroundColor}"/>
     <SolidColorBrush x:Key="UserMessageBorderBrush" Color="{StaticResource UserMessageBorderColor}"/>
     <SolidColorBrush x:Key="AssistantMessageBackgroundBrush" Color="{StaticResource AssistantMessageBackgroundColor}"/>
+
+    <SolidColorBrush x:Key="CodeBlockBackgroundBrush" Color="{StaticResource CodeBlockBackgroundColor}"/>
+    <SolidColorBrush x:Key="CodeBlockHeaderBrush" Color="{StaticResource CodeBlockHeaderColor}"/>
+    <SolidColorBrush x:Key="CodeBlockBorderBrush" Color="{StaticResource CodeBlockBorderColor}"/>
+    <SolidColorBrush x:Key="InlineCodeBackgroundBrush" Color="{StaticResource InlineCodeBackgroundColor}"/>
+    <SolidColorBrush x:Key="InlineCodeForegroundBrush" Color="{StaticResource InlineCodeForegroundColor}"/>
 
 </ResourceDictionary>

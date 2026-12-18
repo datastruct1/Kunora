@@ -79,6 +79,7 @@
     </Compile>
     <Compile Include="Base\OnProperty.cs" />
     <Compile Include="Base\RelayCommand.cs" />
+    <Compile Include="Controls\MarkdownDocumentBuilder.cs" />
     <Compile Include="Controls\PortalWindow.cs" />
     <Compile Include="Controls\TextBoxHelper.cs" />
     <Compile Include="Models\AiSetting.cs" />

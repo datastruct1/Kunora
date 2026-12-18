@@ -2,6 +2,7 @@ using Agent.Core.Agent;
 using Agent.Core.Models;
 using Agent.Core.Storage;
 using Agent.View.Base;
+using Agent.View.Models;
 using Agent.View.Services;
 using System;
 using System.Collections.Generic;
@@ -21,20 +22,29 @@ namespace Agent.View.ViewModels
 
         private ChatSession _currentSession;
         private CancellationTokenSource _sendCts;
+        private bool _isSyncingQuickModel;
 
         public MainViewModel(
             IViewService view,
             AgentRunner agentRunner,
             AiSettingStore settingStore,
-            ISessionStore sessionStore)
+            ISessionStore sessionStore,
+            SettingViewModel settingViewModel)
         {
             _view = view;
             _agentRunner = agentRunner;
             _settingStore = settingStore;
             _sessionStore = sessionStore;
+            SettingViewModel = settingViewModel ?? throw new ArgumentNullException(nameof(settingViewModel));
+            SettingViewModel.BackRequested += (s, e) => CloseSetting();
+
+            QuickModels = new ObservableCollection<string>();
+            SettingViewModel.AvaliableModels.CollectionChanged += (s, e) => RefreshQuickModels();
+            SettingViewModel.SelectedModels.CollectionChanged += (s, e) => RefreshQuickModels();
 
             _settingStore.ActiveSettingChanged += OnActiveSettingChanged;
             RefreshModel();
+            RefreshQuickModels();
 
             ChatMessages = new ObservableCollection<ChatItemViewModel>();
             ChatMessages.CollectionChanged += (s, e) =>
@@ -48,11 +58,14 @@ namespace Agent.View.ViewModels
             StopCommand = new RelayCommand(
                 StopSending, () => IsSending);
             OpenSettingCommand = new RelayCommand(OpenSetting);
+            CloseSettingCommand = new RelayCommand(CloseSetting, () => IsSettingsOpen);
             ClearMessagesCommand = new RelayCommand(
                 StartNewSession, () => !IsSending && ChatMessages.Count > 0);
 
             LoadInitialSession();
         }
+
+        public SettingViewModel SettingViewModel { get; }
 
         #region Properties
 
@@ -77,6 +90,82 @@ namespace Agent.View.ViewModels
         }
 
         public ObservableCollection<ChatItemViewModel> ChatMessages { get; }
+        public ObservableCollection<string> QuickModels { get; }
+        public IReadOnlyList<string> ReasoningEffortOptions => SettingViewModel.ReasoningEffortOptions;
+
+        private string _selectedQuickModel;
+        public string SelectedQuickModel
+        {
+            get => _selectedQuickModel;
+            set
+            {
+                if (!SetProperty(ref _selectedQuickModel, value, nameof(SelectedQuickModel)))
+                    return;
+
+                if (_isSyncingQuickModel || string.IsNullOrWhiteSpace(value) || value == "未选择模型")
+                    return;
+
+                var setting = _settingStore.Load();
+                if (string.Equals(setting.ModelId, value, StringComparison.Ordinal))
+                    return;
+
+                _settingStore.Save(new AiSetting
+                {
+                    BaseUrl = setting.BaseUrl,
+                    ApiKey = setting.ApiKey,
+                    ModelId = value,
+                    SelectedModels = setting.SelectedModels,
+                    ReasoningEffort = setting.ReasoningEffort,
+                    TimeOutSeconds = setting.TimeOutSeconds > 0 ? setting.TimeOutSeconds : 120
+                });
+                SettingViewModel.RefreshFromStore();
+            }
+        }
+
+        private string _selectedReasoningEffort = "默认";
+        public string SelectedReasoningEffort
+        {
+            get => _selectedReasoningEffort;
+            set
+            {
+                var normalized = string.IsNullOrWhiteSpace(value) ? "默认" : value;
+                if (!SetProperty(ref _selectedReasoningEffort, normalized, nameof(SelectedReasoningEffort)))
+                    return;
+
+                if (_isSyncingQuickModel)
+                    return;
+
+                var code = SettingViewModel.FromReasoningDisplay(normalized);
+                var setting = _settingStore.Load();
+                if (string.Equals(setting.ReasoningEffort ?? string.Empty, code, StringComparison.Ordinal))
+                    return;
+
+                _settingStore.Save(new AiSetting
+                {
+                    BaseUrl = setting.BaseUrl,
+                    ApiKey = setting.ApiKey,
+                    ModelId = setting.ModelId,
+                    SelectedModels = setting.SelectedModels,
+                    ReasoningEffort = code,
+                    TimeOutSeconds = setting.TimeOutSeconds > 0 ? setting.TimeOutSeconds : 120
+                });
+                SettingViewModel.RefreshFromStore();
+            }
+        }
+
+        private string _contextUsageText = "0 / 128k";
+        public string ContextUsageText
+        {
+            get => _contextUsageText;
+            private set => SetProperty(ref _contextUsageText, value, nameof(ContextUsageText));
+        }
+
+        private double _contextUsagePercent;
+        public double ContextUsagePercent
+        {
+            get => _contextUsagePercent;
+            private set => SetProperty(ref _contextUsagePercent, value, nameof(ContextUsagePercent));
+        }
 
         public bool HasMessages => ChatMessages.Count > 0;
 
@@ -93,6 +182,19 @@ namespace Agent.View.ViewModels
             }
         }
 
+        private bool _isSettingsOpen;
+        public bool IsSettingsOpen
+        {
+            get => _isSettingsOpen;
+            private set
+            {
+                if (SetProperty(ref _isSettingsOpen, value, nameof(IsSettingsOpen)))
+                {
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
         #endregion
 
         #region Commands
@@ -100,6 +202,7 @@ namespace Agent.View.ViewModels
         public ICommand SendMessageCommand { get; }
         public ICommand StopCommand { get; }
         public ICommand OpenSettingCommand { get; }
+        public ICommand CloseSettingCommand { get; }
         public ICommand ClearMessagesCommand { get; }
 
         private async Task SendMessageAsync()
@@ -112,7 +215,7 @@ namespace Agent.View.ViewModels
                 string.IsNullOrWhiteSpace(setting.ApiKey) ||
                 string.IsNullOrWhiteSpace(setting.ModelId))
             {
-                AddMessage(AgentMessage.Assistant("请先打开右上角「供应商配置」，填写 API 地址、API Key 并选择模型后保存。"));
+                AddMessage(AgentMessage.Assistant("请先打开右上角「设置 → 供应商与模型」，填写 API 地址、API Key 并选择模型后保存。"));
                 return;
             }
 
@@ -249,6 +352,7 @@ namespace Agent.View.ViewModels
                 }
 
                 _sessionStore.Save(_currentSession);
+                RefreshContextUsage();
             }
         }
 
@@ -259,7 +363,13 @@ namespace Agent.View.ViewModels
 
         private void OpenSetting()
         {
-            _view.OpenView<SettingViewModel>();
+            SettingViewModel.RefreshFromStore();
+            IsSettingsOpen = true;
+        }
+
+        private void CloseSetting()
+        {
+            IsSettingsOpen = false;
         }
 
         private void StartNewSession()
@@ -268,6 +378,7 @@ namespace Agent.View.ViewModels
 
             _currentSession = new ChatSession();
             ChatMessages.Clear();
+            RefreshContextUsage();
         }
 
         #endregion
@@ -321,6 +432,8 @@ namespace Agent.View.ViewModels
                     }
                 }
             }
+
+            RefreshContextUsage();
         }
 
         private ChatMessageViewModel AddMessage(AgentMessage message)
@@ -328,18 +441,110 @@ namespace Agent.View.ViewModels
             _currentSession.Messages.Add(message);
             var vm = new ChatMessageViewModel(message);
             ChatMessages.Add(vm);
+            RefreshContextUsage();
             return vm;
         }
 
         private void OnActiveSettingChanged(object sender, EventArgs e)
         {
             RefreshModel();
+            RefreshQuickModels();
         }
 
         private void RefreshModel()
         {
             var modelId = _settingStore.Load().ModelId;
             ModelName = string.IsNullOrWhiteSpace(modelId) ? "未选择模型" : modelId;
+        }
+
+        private void RefreshQuickModels()
+        {
+            _isSyncingQuickModel = true;
+            try
+            {
+                var setting = _settingStore.Load();
+                var activeModelId = setting.ModelId;
+                QuickModels.Clear();
+
+                if (setting.SelectedModels != null)
+                {
+                    foreach (var model in setting.SelectedModels)
+                    {
+                        if (!string.IsNullOrWhiteSpace(model) && !QuickModels.Contains(model))
+                        {
+                            QuickModels.Add(model);
+                        }
+                    }
+                }
+
+                if (SettingViewModel.SelectedProvider == null || SettingViewModel.SelectedProvider.IsActive)
+                {
+                    foreach (var model in SettingViewModel.SelectedModels)
+                    {
+                        if (!string.IsNullOrWhiteSpace(model) && !QuickModels.Contains(model))
+                        {
+                            QuickModels.Add(model);
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(activeModelId) && !QuickModels.Contains(activeModelId))
+                {
+                    QuickModels.Insert(0, activeModelId);
+                }
+
+                if (QuickModels.Count == 0)
+                {
+                    QuickModels.Add("未选择模型");
+                }
+
+                SelectedQuickModel = !string.IsNullOrWhiteSpace(activeModelId)
+                    ? activeModelId
+                    : QuickModels[0];
+                SelectedReasoningEffort = SettingViewModel.ToReasoningDisplay(setting.ReasoningEffort);
+            }
+            finally
+            {
+                _isSyncingQuickModel = false;
+            }
+        }
+
+        private void RefreshContextUsage()
+        {
+            if (_currentSession == null)
+            {
+                ContextUsageText = "0 / 128k";
+                ContextUsagePercent = 0;
+                return;
+            }
+
+            var totalChars = string.IsNullOrEmpty(_currentSession.SystemPrompt)
+                ? 0
+                : _currentSession.SystemPrompt.Length;
+
+            foreach (var msg in _currentSession.Messages)
+            {
+                if (!string.IsNullOrEmpty(msg.Content))
+                    totalChars += msg.Content.Length;
+
+                if (msg.ToolCalls != null)
+                {
+                    foreach (var tc in msg.ToolCalls)
+                    {
+                        if (!string.IsNullOrEmpty(tc.Name))
+                            totalChars += tc.Name.Length;
+                        if (!string.IsNullOrEmpty(tc.ArgumentsJson))
+                            totalChars += tc.ArgumentsJson.Length;
+                    }
+                }
+            }
+
+            var estimatedTokens = totalChars / 2;
+            const double maxContextTokens = 128000.0;
+            ContextUsageText = estimatedTokens >= 1000
+                ? $"{estimatedTokens / 1000.0:0.0}k / 128k"
+                : $"{estimatedTokens} / 128k";
+            ContextUsagePercent = Math.Min(100.0, estimatedTokens * 100.0 / maxContextTokens);
         }
 
         #endregion

@@ -1,4 +1,5 @@
 ﻿using Agent.Core.Models;
+using System.Collections.Generic;
 
 namespace Agent.View.Models
 {
@@ -7,6 +8,8 @@ namespace Agent.View.Models
         public string BaseUrl { get; set; } = string.Empty;
         public string ApiKey { get; set; } = string.Empty;
         public string ModelId { get; set; } = string.Empty;
+        public List<string> SelectedModels { get; set; } = new List<string>();
+        public string ReasoningEffort { get; set; } = string.Empty;
         public int TimeOutSeconds { get; set; } = 120;
 
         public LlmOptions ToLlmOptions()
@@ -16,6 +19,7 @@ namespace Agent.View.Models
                 BaseUrl = BaseUrl,
                 ApiKey = ApiKey,
                 ModelId = ModelId,
+                ReasoningEffort = ReasoningEffort,
                 TimeoutSeconds = TimeOutSeconds
             };
         }

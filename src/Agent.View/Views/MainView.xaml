@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="clr-namespace:Agent.View.Controls"
     xmlns:uc="clr-namespace:Agent.View.UserControls"
+    xmlns:views="clr-namespace:Agent.View.Views"
     xmlns:vm="clr-namespace:Agent.View.ViewModels"
     DataContext="{Binding MainViewModel, Source={StaticResource Locator}}"
     Title="Portal Agent"
@@ -14,49 +15,97 @@
     MinHeight="480"
     WindowStartupLocation="CenterScreen">
 
+    <Window.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding CloseSettingCommand}"/>
+    </Window.InputBindings>
+
     <!-- 标题栏右侧轻量工具区 -->
     <controls:PortalWindow.TitleBarContent>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Grid>
+            <!-- 对话页工具区 -->
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Visible"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSettingsOpen}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+
+                <Button
+                    Style="{StaticResource GhostButton}"
+                    Command="{Binding ClearMessagesCommand}"
+                    ToolTip="清空当前会话记录">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path
+                            Data="M 1.5,3 L 10.5,3 M 4,3 L 4,1.5 L 8,1.5 L 8,3 M 2.5,3 L 3,10.5 L 9,10.5 L 9.5,3"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.15"
+                            Width="12"
+                            Height="12"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center"/>
+                        <TextBlock Text="清空对话" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <Border
+                    Width="1"
+                    Height="14"
+                    Background="{DynamicResource BorderDefaultBrush}"
+                    Margin="4,0"/>
+
+                <Button
+                    Style="{StaticResource GhostButton}"
+                    Command="{Binding OpenSettingCommand}"
+                    ToolTip="打开应用设置">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path
+                            Data="M 6,1.2 L 7,1.2 L 7.4,2.5 C 7.9,2.6 8.3,2.9 8.7,3.2 L 9.9,2.6 L 10.6,3.3 L 10,4.5 C 10.3,4.9 10.5,5.3 10.6,5.8 L 11.8,6.2 L 11.8,7.2 L 10.6,7.6 C 10.5,8.1 10.3,8.5 10,8.9 L 10.6,10.1 L 9.9,10.8 L 8.7,10.2 C 8.3,10.5 7.9,10.8 7.4,10.9 L 7,12.2 L 6,12.2 L 5.6,10.9 C 5.1,10.8 4.7,10.5 4.3,10.2 L 3.1,10.8 L 2.4,10.1 L 3,8.9 C 2.7,8.5 2.5,8.1 2.4,7.6 L 1.2,7.2 L 1.2,6.2 L 2.4,5.8 C 2.5,5.3 2.7,4.9 3,4.5 L 2.4,3.3 L 3.1,2.6 L 4.3,3.2 C 4.7,2.9 5.1,2.6 5.6,2.5 Z M 6.5,4.8 A 1.9,1.9 0 1 0 6.5,8.6 A 1.9,1.9 0 1 0 6.5,4.8 Z"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.05"
+                            Width="13"
+                            Height="13"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center"/>
+                        <TextBlock Text="设置" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+
+            <!-- 设置页顶部快速返回 -->
             <Button
-                Style="{StaticResource GhostButton}"
-                Command="{Binding ClearMessagesCommand}"
-                ToolTip="清空当前会话记录">
+                Command="{Binding CloseSettingCommand}"
+                ToolTip="返回对话工作台 (Esc)">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSettingsOpen}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path
-                        Data="M 1.5,3 L 10.5,3 M 4,3 L 4,1.5 L 8,1.5 L 8,3 M 2.5,3 L 3,10.5 L 9,10.5 L 9.5,3"
+                        Data="M 8.5,2 L 3.5,6 L 8.5,10"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                        StrokeThickness="1.15"
-                        Width="12"
+                        StrokeThickness="1.35"
+                        StrokeStartLineCap="Round"
+                        StrokeEndLineCap="Round"
+                        StrokeLineJoin="Round"
+                        Width="11"
                         Height="12"
-                        Margin="0,0,6,0"
+                        Margin="0,0,5,0"
                         VerticalAlignment="Center"/>
-                    <TextBlock Text="清空对话" VerticalAlignment="Center"/>
+                    <TextBlock Text="返回对话" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-
-            <Border
-                Width="1"
-                Height="14"
-                Background="{DynamicResource BorderDefaultBrush}"
-                Margin="4,0"/>
-
-            <Button
-                Style="{StaticResource GhostButton}"
-                Command="{Binding OpenSettingCommand}"
-                ToolTip="配置 API 接口与默认模型">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Path
-                        Data="M 6,1.2 L 7,1.2 L 7.4,2.5 C 7.9,2.6 8.3,2.9 8.7,3.2 L 9.9,2.6 L 10.6,3.3 L 10,4.5 C 10.3,4.9 10.5,5.3 10.6,5.8 L 11.8,6.2 L 11.8,7.2 L 10.6,7.6 C 10.5,8.1 10.3,8.5 10,8.9 L 10.6,10.1 L 9.9,10.8 L 8.7,10.2 C 8.3,10.5 7.9,10.8 7.4,10.9 L 7,12.2 L 6,12.2 L 5.6,10.9 C 5.1,10.8 4.7,10.5 4.3,10.2 L 3.1,10.8 L 2.4,10.1 L 3,8.9 C 2.7,8.5 2.5,8.1 2.4,7.6 L 1.2,7.2 L 1.2,6.2 L 2.4,5.8 C 2.5,5.3 2.7,4.9 3,4.5 L 2.4,3.3 L 3.1,2.6 L 4.3,3.2 C 4.7,2.9 5.1,2.6 5.6,2.5 Z M 6.5,4.8 A 1.9,1.9 0 1 0 6.5,8.6 A 1.9,1.9 0 1 0 6.5,4.8 Z"
-                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                        StrokeThickness="1.05"
-                        Width="13"
-                        Height="13"
-                        Margin="0,0,6,0"
-                        VerticalAlignment="Center"/>
-                    <TextBlock Text="供应商配置" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-        </StackPanel>
+        </Grid>
     </controls:PortalWindow.TitleBarContent>
 
     <!-- 底部桌面 IDE 状态栏 -->
@@ -122,6 +171,7 @@
 
             <!-- 右侧快捷键提示 -->
             <TextBlock
+                x:Name="StatusShortcutHint"
                 Grid.Column="3"
                 Text="Enter 发送 · Shift+Enter 换行"
                 FontSize="{DynamicResource FontSizeCaption}"
@@ -130,12 +180,17 @@
         </Grid>
     </controls:PortalWindow.StatusBarContent>
 
-    <!-- 满铺工作台主体（无 Web 悬浮大卡片） -->
-    <Grid Background="{DynamicResource SurfacePrimaryBrush}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <!-- 满铺工作台主体：支持对话页与内嵌设置页横向翻页切换 -->
+    <Grid Background="{DynamicResource SurfacePrimaryBrush}" ClipToBounds="True">
+        <!-- 页面 1：对话工作台 -->
+        <Grid x:Name="ChatPage" Background="{DynamicResource SurfacePrimaryBrush}">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="ChatPageTransform" X="0"/>
+            </Grid.RenderTransform>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
         <!-- 主对话工作区 -->
         <Grid Grid.Row="0">
@@ -265,81 +320,206 @@
                 </Border.Style>
 
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
                     <TextBox
+                        Grid.Row="0"
                         Style="{StaticResource ComposerTextBox}"
-                        MinHeight="40"
+                        MinHeight="44"
                         MaxHeight="140"
                         controls:TextBoxHelper.Placeholder="输入工程问题、SCL 代码需求或调试指令…"
                         controls:TextBoxHelper.EnterCommand="{Binding SendMessageCommand}"
                         Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 
-                    <Grid Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Bottom">
-                        <!-- 空闲时显示：发送 -->
-                        <Button
-                            Command="{Binding SendMessageCommand}"
-                            MinWidth="74">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsSending}" Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="发送" VerticalAlignment="Center"/>
-                                <Path
-                                    Data="M 1,5.5 L 10,5.5 M 6.5,2 L 10,5.5 L 6.5,9"
-                                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                    StrokeThickness="1.35"
-                                    StrokeStartLineCap="Round"
-                                    StrokeEndLineCap="Round"
-                                    Width="11"
-                                    Height="11"
-                                    Margin="6,0,0,0"
-                                    VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
+                    <!-- 底部快捷控制条：左侧模型切换，右侧上下文长度与发送/停止按钮 -->
+                    <Border
+                        Grid.Row="1"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="0,1,0,0"
+                        Margin="0,8,0,0"
+                        Padding="0,8,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
-                        <!-- 生成中显示：停止 -->
-                        <Button
-                            Command="{Binding StopCommand}"
-                            MinWidth="74"
-                            ToolTip="中断当前流式输出">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource StatusDangerBrush}"/>
-                                    <Setter Property="BorderBrush" Value="{DynamicResource StatusDangerBrush}"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsSending}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Rectangle
-                                    Width="8"
-                                    Height="8"
-                                    RadiusX="1"
-                                    RadiusY="1"
-                                    Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                    Margin="0,0,6,0"
-                                    VerticalAlignment="Center"/>
-                                <TextBlock Text="停止" VerticalAlignment="Center"/>
+                            <!-- 左侧：快速模型切换 + 思考强度（使用 * 列保证窄窗口时自动收缩不挤压右侧） -->
+                            <Grid Grid.Column="0" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    x:Name="QuickModelLabel"
+                                    Grid.Column="0"
+                                    Text="模型"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    VerticalAlignment="Center"
+                                    Margin="2,0,6,0"/>
+                                <ComboBox
+                                    Grid.Column="1"
+                                    Style="{StaticResource DesktopComboBox}"
+                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    HorizontalAlignment="Left"
+                                    MinHeight="26"
+                                    Height="26"
+                                    MinWidth="84"
+                                    MaxWidth="210"
+                                    ItemsSource="{Binding QuickModels}"
+                                    SelectedItem="{Binding SelectedQuickModel, Mode=TwoWay}"
+                                    ToolTip="快速切换当前对话模型"/>
+                                <TextBlock
+                                    x:Name="QuickReasoningLabel"
+                                    Grid.Column="2"
+                                    Text="思考"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    VerticalAlignment="Center"
+                                    Margin="10,0,6,0"/>
+                                <ComboBox
+                                    Grid.Column="3"
+                                    Style="{StaticResource DesktopComboBox}"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    MinHeight="26"
+                                    Height="26"
+                                    Width="66"
+                                    Margin="4,0,0,0"
+                                    ItemsSource="{Binding ReasoningEffortOptions}"
+                                    SelectedItem="{Binding SelectedReasoningEffort, Mode=TwoWay}"
+                                    ToolTip="切换思考强度（默认 / 低 / 中 / 高）"/>
+                            </Grid>
+
+                            <!-- 右侧：上下文长度指示 + 发送/停止按钮 -->
+                            <StackPanel
+                                Grid.Column="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="8,0,0,0">
+                                <Border
+                                    Background="{DynamicResource SurfaceSecondaryBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{DynamicResource RadiusSm}"
+                                    Padding="8,0"
+                                    Height="26"
+                                    Margin="0,0,8,0"
+                                    VerticalAlignment="Center"
+                                    ToolTip="当前会话估算上下文长度">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock
+                                            x:Name="ContextLabelText"
+                                            Text="上下文"
+                                            FontSize="11"
+                                            Foreground="{DynamicResource TextMutedBrush}"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,6,0"/>
+                                        <TextBlock
+                                            Text="{Binding ContextUsageText}"
+                                            FontFamily="{DynamicResource FontFamilyMono}"
+                                            FontSize="11"
+                                            Foreground="{DynamicResource TextSecondaryBrush}"
+                                            VerticalAlignment="Center"/>
+                                        <ProgressBar
+                                            x:Name="ContextProgressBar"
+                                            Width="44"
+                                            Height="4"
+                                            Minimum="0"
+                                            Maximum="100"
+                                            Value="{Binding ContextUsagePercent, Mode=OneWay}"
+                                            Foreground="{DynamicResource AccentBrush}"
+                                            Background="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="0"
+                                            Margin="8,0,0,0"
+                                            VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Grid VerticalAlignment="Center">
+                                    <!-- 空闲时显示：发送 -->
+                                    <Button
+                                        Command="{Binding SendMessageCommand}"
+                                        MinWidth="74">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSending}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="发送" VerticalAlignment="Center"/>
+                                            <Path
+                                                Data="M 1,5.5 L 10,5.5 M 6.5,2 L 10,5.5 L 6.5,9"
+                                                Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                StrokeThickness="1.35"
+                                                StrokeStartLineCap="Round"
+                                                StrokeEndLineCap="Round"
+                                                Width="11"
+                                                Height="11"
+                                                Margin="6,0,0,0"
+                                                VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- 生成中显示：停止 -->
+                                    <Button
+                                        Command="{Binding StopCommand}"
+                                        MinWidth="74"
+                                        ToolTip="中断当前流式输出">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusDangerBrush}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource StatusDangerBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSending}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Rectangle
+                                                Width="8"
+                                                Height="8"
+                                                RadiusX="1"
+                                                RadiusY="1"
+                                                Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                Margin="0,0,6,0"
+                                                VerticalAlignment="Center"/>
+                                            <TextBlock Text="停止" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
                             </StackPanel>
-                        </Button>
-                    </Grid>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
         </Border>
+        </Grid>
+
+        <!-- 页面 2：内嵌设置页 -->
+        <Grid
+            x:Name="SettingsPage"
+            Visibility="Collapsed"
+            Opacity="0"
+            IsHitTestVisible="False">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="SettingsPageTransform" X="36"/>
+            </Grid.RenderTransform>
+            <views:SettingView DataContext="{Binding SettingViewModel}"/>
+        </Grid>
     </Grid>
 </controls:PortalWindow>

@@ -12,6 +12,7 @@ namespace Agent.Core.Models
         public string BaseUrl { get; set; } = string.Empty;
         public string ApiKey { get; set; } = string.Empty;
         public string ModelId { get; set; } = string.Empty;
+        public string ReasoningEffort { get; set; } = string.Empty;
         public int TimeoutSeconds { get; set; } = 120;
     }
 }

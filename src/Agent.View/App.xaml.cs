@@ -25,12 +25,9 @@ namespace Agent.View
             var services = new ServiceCollection();
 
             services.AddSingleton<MainViewModel>();
-            services.AddTransient<SettingViewModel>();
-
-
+            services.AddSingleton<SettingViewModel>();
 
             services.AddTransient<MainView>();
-            services.AddTransient<SettingView>();
             // 后续的 ViewModel 和 Service，在这里手动注册即可。
 
 
@@ -49,6 +46,7 @@ namespace Agent.View
                 registry.Register(new WriteFileTool());
                 registry.Register(new EditFileTool());
                 registry.Register(new DeleteFileTool());
+                registry.Register(new RunCommandTool());
 
                 return registry;
             });

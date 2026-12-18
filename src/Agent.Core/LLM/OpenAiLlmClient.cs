@@ -74,7 +74,7 @@ namespace Agent.Core.LLM
                 throw new ArgumentNullException(nameof(progress));
 
             var endpoint = BuildEndpoint(options.BaseUrl, "chat/completions");
-            var payload = BuildPayload(options.ModelId, request);
+            var payload = BuildPayload(options.ModelId, request, options.ReasoningEffort);
 
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             using (var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint))
@@ -198,7 +198,7 @@ namespace Agent.Core.LLM
             }
         }
 
-        private static JObject BuildPayload(string modelId, LlmRequest request)
+        private static JObject BuildPayload(string modelId, LlmRequest request, string reasoningEffort)
         {
             var messagesArray = new JArray();
 
@@ -227,6 +227,11 @@ namespace Agent.Core.LLM
                 ["messages"] = messagesArray,
                 ["stream"] = true
             };
+
+            if (!string.IsNullOrWhiteSpace(reasoningEffort))
+            {
+                payload["reasoning_effort"] = reasoningEffort.Trim().ToLowerInvariant();
+            }
 
             // 3. 如有工具定义，才附加 tools 字段（避免传 "tools": null 导致部分服务报错）
             if (request.Tools != null && request.Tools.Count > 0)

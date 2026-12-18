@@ -11,14 +11,14 @@
          - 觉得界面太紧凑/太宽松：统一微调 FontSizeBody 与 ControlHeight
          ========================================================================= -->
 
-    <!-- 字体族 -->
-    <FontFamily x:Key="FontFamilyBase">Segoe UI, Microsoft YaHei UI</FontFamily>
-    <FontFamily x:Key="FontFamilyMono">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
+    <!-- 字体族（WPF 按从左到右自动回退：西文/数字用前面字体，中文自动回退到 Microsoft YaHei UI） -->
+    <FontFamily x:Key="FontFamilyBase">Inter, Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
+    <FontFamily x:Key="FontFamilyMono">JetBrains Mono, Cascadia Code, Cascadia Mono, Fira Code, Consolas, Microsoft YaHei UI</FontFamily>
 
     <!-- 字号阶梯 -->
     <sys:Double x:Key="FontSizeCaption">11</sys:Double>
     <sys:Double x:Key="FontSizeSmall">12</sys:Double>
-    <sys:Double x:Key="FontSizeBody">13</sys:Double>
+    <sys:Double x:Key="FontSizeBody">14</sys:Double>
     <sys:Double x:Key="FontSizeSubtitle">14</sys:Double>
     <sys:Double x:Key="FontSizeTitle">16</sys:Double>
     <sys:Double x:Key="FontSizeHeading">18</sys:Double>

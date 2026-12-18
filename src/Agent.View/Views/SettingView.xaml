@@ -1,257 +1,849 @@
-<controls:PortalWindow
+<UserControl
     x:Class="Agent.View.Views.SettingView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="clr-namespace:Agent.View.Controls"
-    DataContext="{Binding SettingViewModel, Source={StaticResource Locator}}"
-    Title="供应商配置"
-    Subtitle="Portal Agent"
-    Width="760"
-    Height="520"
-    MinWidth="640"
-    MinHeight="460"
-    ShowMaximizeButton="False"
-    WindowStartupLocation="CenterOwner">
+    SnapsToDevicePixels="True">
 
-    <!-- 经典桌面 Options 对话框布局：左侧导航 + 右侧表单 + 底部操作栏 -->
+    <UserControl.Resources>
+        <ItemsPanelTemplate x:Key="VerticalNavPanel">
+            <StackPanel Orientation="Vertical"/>
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="HorizontalNavPanel">
+            <WrapPanel Orientation="Horizontal"/>
+        </ItemsPanelTemplate>
+
+        <Style x:Key="NavSubtitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{DynamicResource FontSizeCaption}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+            <Setter Property="Visibility" Value="Visible"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Compact">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- 内嵌式桌面设置页：顶部返回栏 + 自适应分组导航 + 自适应配置内容区 -->
     <Grid Background="{DynamicResource SurfacePrimaryBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0">
+        <!-- 顶部页面导航栏 -->
+        <Border
+            Grid.Row="0"
+            Background="{DynamicResource SurfaceSecondaryBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="14,9">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button
+                    Style="{StaticResource GhostButton}"
+                    Command="{Binding BackCommand}"
+                    ToolTip="返回对话工作台 (Esc)">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path
+                            Data="M 9,2 L 4,6.5 L 9,11"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.4"
+                            StrokeStartLineCap="Round"
+                            StrokeEndLineCap="Round"
+                            StrokeLineJoin="Round"
+                            Width="12"
+                            Height="13"
+                            Margin="0,0,5,0"
+                            VerticalAlignment="Center"/>
+                        <TextBlock Text="返回对话" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <Border
+                    Width="1"
+                    Height="14"
+                    Background="{DynamicResource BorderDefaultBrush}"
+                    Margin="10,0"/>
+
+                <TextBlock
+                    Text="设置"
+                    FontSize="{DynamicResource FontSizeSubtitle}"
+                    FontWeight="SemiBold"
+                    Foreground="{DynamicResource TextPrimaryBrush}"
+                    VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 响应式主体分栏：宽屏左右分布，窄屏自动切为上下分布 -->
+        <Grid x:Name="RootSplitGrid" Grid.Row="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="196"/>
+                <ColumnDefinition x:Name="LeftNavColumn" Width="176"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- 左侧导航栏 -->
+            <!-- 分组导航栏 -->
             <Border
+                x:Name="SectionNavContainer"
+                Grid.Row="1"
                 Grid.Column="0"
                 Background="{DynamicResource SurfaceSecondaryBrush}"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,0,1,0"
-                Padding="12,14">
+                Padding="10,12">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <TextBlock
+                        x:Name="SectionNavHeader"
                         Grid.Row="0"
-                        Text="服务连接"
+                        Text="设置分组"
                         FontSize="{DynamicResource FontSizeCaption}"
                         FontWeight="SemiBold"
                         Foreground="{DynamicResource TextMutedBrush}"
-                        Margin="6,0,0,8"/>
+                        Margin="8,0,0,8"/>
 
-                    <!-- 当前选中配置项 -->
-                    <Border
+                    <ListBox
+                        x:Name="SectionNavList"
                         Grid.Row="1"
-                        Background="{DynamicResource AccentSoftBrush}"
-                        BorderBrush="{DynamicResource AccentBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="{DynamicResource RadiusSm}"
-                        Padding="10,9"
-                        VerticalAlignment="Top">
-                        <Grid>
-                            <Border
-                                Width="3"
-                                CornerRadius="1.5"
-                                Background="{DynamicResource AccentBrush}"
-                                HorizontalAlignment="Left"
-                                Margin="-10,-1,0,-1"/>
-                            <StackPanel Margin="4,0,0,0">
+                        Tag="Wide"
+                        SelectedIndex="{Binding SelectedSectionIndex, Mode=TwoWay}"
+                        ItemsPanel="{StaticResource VerticalNavPanel}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        FocusVisualStyle="{x:Null}">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="10,8"/>
+                                <Setter Property="Margin" Value="0,0,4,4"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border
+                                                x:Name="ItemBorder"
+                                                Background="Transparent"
+                                                BorderBrush="Transparent"
+                                                BorderThickness="1"
+                                                CornerRadius="{DynamicResource RadiusSm}"
+                                                Padding="{TemplateBinding Padding}">
+                                                <Grid>
+                                                    <Border
+                                                        x:Name="ActiveBar"
+                                                        Width="3"
+                                                        CornerRadius="1.5"
+                                                        Background="{DynamicResource AccentBrush}"
+                                                        HorizontalAlignment="Left"
+                                                        Margin="-10,-1,0,-1"
+                                                        Visibility="Collapsed"/>
+                                                    <ContentPresenter Margin="4,0,0,0"/>
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                    <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                                                    <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+
+                        <ListBoxItem>
+                            <StackPanel>
                                 <TextBlock
-                                    Text="当前活动供应商"
+                                    Text="供应商与模型"
                                     FontSize="{DynamicResource FontSizeSmall}"
                                     FontWeight="SemiBold"
-                                    Foreground="{DynamicResource AccentTextBrush}"/>
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock
-                                    Text="OpenAI 兼容接口"
-                                    FontSize="{DynamicResource FontSizeCaption}"
-                                    Foreground="{DynamicResource TextSecondaryBrush}"
-                                    Margin="0,3,0,0"/>
+                                    Text="多供应商管理与模型选择"
+                                    Style="{StaticResource NavSubtitleStyle}"/>
                             </StackPanel>
-                        </Grid>
-                    </Border>
+                        </ListBoxItem>
 
-                    <!-- 底部预留扩展位 -->
-                    <StackPanel Grid.Row="2">
-                        <TextBlock
-                            Text="多供应商管理预留入口"
-                            FontSize="{DynamicResource FontSizeCaption}"
-                            Foreground="{DynamicResource TextMutedBrush}"
-                            Margin="2,0,0,8"/>
-                        <Button
-                            Content="＋  添加供应商"
-                            IsEnabled="False"
-                            Style="{StaticResource SecondaryButton}"
-                            Height="{DynamicResource ControlHeightSm}"
-                            ToolTip="等待多供应商功能接入"/>
-                    </StackPanel>
+                        <ListBoxItem>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="通用设置"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock
+                                    Text="外观、字体与界面偏好"
+                                    Style="{StaticResource NavSubtitleStyle}"/>
+                            </StackPanel>
+                        </ListBoxItem>
+
+                        <ListBoxItem>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="工具与安全"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock
+                                    Text="工具开关与审批策略"
+                                    Style="{StaticResource NavSubtitleStyle}"/>
+                            </StackPanel>
+                        </ListBoxItem>
+
+                        <ListBoxItem>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="关于"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock
+                                    Text="版本与工作台信息"
+                                    Style="{StaticResource NavSubtitleStyle}"/>
+                            </StackPanel>
+                        </ListBoxItem>
+                    </ListBox>
                 </Grid>
             </Border>
 
-            <!-- 右侧配置表单区 -->
-            <ScrollViewer
-                Grid.Column="1"
-                VerticalScrollBarVisibility="Auto"
-                HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="24,18,24,20">
-                    <TextBlock
-                        Text="API 与模型连接"
-                        FontSize="{DynamicResource FontSizeTitle}"
-                        FontWeight="SemiBold"
-                        Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <TextBlock
-                        Text="填写 OpenAI 兼容服务地址与凭据，获取可用模型后保存生效。"
-                        FontSize="{DynamicResource FontSizeSmall}"
-                        Foreground="{DynamicResource TextMutedBrush}"
-                        Margin="0,4,0,16"/>
+            <!-- 右侧内容区 -->
+            <Grid x:Name="SectionContentArea" Grid.Row="1" Grid.Column="1">
+                <!-- 分组 0：供应商与模型（宽屏左右分栏，中小屏上下分栏） -->
+                <Grid x:Name="ProviderSplitGrid">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedSectionIndex}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="LeftProviderColumn" Width="204"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
 
-                    <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,16"/>
-
-                    <!-- API 地址 -->
-                    <TextBlock
-                        Text="API 地址"
-                        FontSize="{DynamicResource FontSizeSmall}"
-                        FontWeight="SemiBold"
-                        Foreground="{DynamicResource TextPrimaryBrush}"
-                        Margin="0,0,0,6"/>
-                    <TextBox
-                        Style="{StaticResource DesktopTextBox}"
-                        FontFamily="{DynamicResource FontFamilyMono}"
-                        controls:TextBoxHelper.Placeholder="https://api.example.com/v1"
-                        Text="{Binding BaseUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                    <TextBlock
-                        Text="需包含协议头与版本路径，例如 https://api.openai.com/v1"
-                        FontSize="{DynamicResource FontSizeCaption}"
-                        Foreground="{DynamicResource TextMutedBrush}"
-                        Margin="0,5,0,16"/>
-
-                    <!-- API Key -->
-                    <TextBlock
-                        Text="API Key"
-                        FontSize="{DynamicResource FontSizeSmall}"
-                        FontWeight="SemiBold"
-                        Foreground="{DynamicResource TextPrimaryBrush}"
-                        Margin="0,0,0,6"/>
-                    <Grid>
-                        <TextBox
-                            x:Name="ApiKeyInput"
-                            Style="{StaticResource DesktopTextBox}"
-                            FontFamily="{DynamicResource FontFamilyMono}"
-                            controls:TextBoxHelper.Placeholder="输入访问密钥（sk-...）"
-                            Text="{Binding ApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBox
-                            Text="{Binding ApiKeyMask, Mode=OneWay}"
-                            FontFamily="{DynamicResource FontFamilyMono}"
-                            IsHitTestVisible="False"
-                            Focusable="False">
-                            <TextBox.Style>
-                                <Style TargetType="TextBox" BasedOn="{StaticResource DesktopTextBox}">
-                                    <Style.Triggers>
-                                        <DataTrigger
-                                            Binding="{Binding IsKeyboardFocusWithin, ElementName=ApiKeyInput}"
-                                            Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding ApiKeyMask}" Value="">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBox.Style>
-                        </TextBox>
-                    </Grid>
-                    <TextBlock
-                        Text="当前保存在本机用户目录 ai-settings.json，请勿提交到版本库。"
-                        FontSize="{DynamicResource FontSizeCaption}"
-                        Foreground="{DynamicResource TextMutedBrush}"
-                        TextWrapping="Wrap"
-                        Margin="0,5,0,16"/>
-
-                    <!-- 默认模型 -->
-                    <TextBlock
-                        Text="默认模型"
-                        FontSize="{DynamicResource FontSizeSmall}"
-                        FontWeight="SemiBold"
-                        Foreground="{DynamicResource TextPrimaryBrush}"
-                        Margin="0,0,0,6"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <ComboBox
-                            Style="{StaticResource DesktopComboBox}"
-                            FontFamily="{DynamicResource FontFamilyMono}"
-                            ItemsSource="{Binding AvaliableModels}"
-                            SelectedItem="{Binding ModelId, Mode=TwoWay}"/>
-                        <Button
-                            Grid.Column="1"
-                            Content="获取模型"
-                            Command="{Binding GetModelsCommand}"
-                            Style="{StaticResource SecondaryButton}"
-                            MinWidth="88"
-                            Margin="8,0,0,0"/>
-                    </Grid>
-
-                    <!-- 状态反馈条（有消息时才显示） -->
+                    <!-- 多供应商列表栏 -->
                     <Border
-                        Margin="0,16,0,0"
-                        Padding="10,8"
-                        CornerRadius="{DynamicResource RadiusSm}"
-                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                        x:Name="ProviderListPanel"
+                        Grid.Row="1"
+                        Grid.Column="0"
+                        Background="{DynamicResource SurfacePrimaryBrush}"
                         BorderBrush="{DynamicResource BorderSubtleBrush}"
-                        BorderThickness="1">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Visibility" Value="Visible"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding StatusMessage}" Value="">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding StatusMessage}" Value="{x:Null}">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <TextBlock
-                            Text="{Binding StatusMessage}"
-                            FontSize="{DynamicResource FontSizeSmall}"
-                            Foreground="{DynamicResource AccentTextBrush}"
-                            TextWrapping="Wrap"/>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
-        </Grid>
+                        BorderThickness="0,0,1,0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
 
-        <!-- 底部对话框操作栏 -->
-        <Border
-            Grid.Row="1"
-            Background="{DynamicResource SurfaceSecondaryBrush}"
-            BorderBrush="{DynamicResource BorderSubtleBrush}"
-            BorderThickness="0,1,0,0"
-            Padding="16,10">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button
-                    Content="恢复已保存"
-                    Command="{Binding CancelCommand}"
-                    Style="{StaticResource SecondaryButton}"
-                    MinWidth="96"
-                    Margin="0,0,8,0"/>
-                <Button
-                    Content="保存配置"
-                    Command="{Binding SaveCommand}"
-                    Style="{StaticResource PrimaryButton}"
-                    MinWidth="96"/>
-            </StackPanel>
-        </Border>
+                            <!-- 列表标题 + 新增按钮 -->
+                            <Border
+                                Grid.Row="0"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="0,0,0,1"
+                                Padding="12,8,8,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        Text="供应商列表"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                        VerticalAlignment="Center"/>
+                                    <Button
+                                        Grid.Column="1"
+                                        Content="＋ 新增"
+                                        Command="{Binding AddProviderCommand}"
+                                        Style="{StaticResource GhostButton}"
+                                        Height="24"
+                                        Padding="8,0"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        ToolTip="新建自定义供应商配置"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- 供应商卡片列表 -->
+                            <ListBox
+                                Grid.Row="1"
+                                ItemsSource="{Binding Providers}"
+                                SelectedItem="{Binding SelectedProvider, Mode=TwoWay}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="8"
+                                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                FocusVisualStyle="{x:Null}">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="10,7"/>
+                                        <Setter Property="Margin" Value="0,0,0,5"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Cursor" Value="Hand"/>
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border
+                                                        x:Name="ProviderCard"
+                                                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{DynamicResource RadiusSm}"
+                                                        Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="ProviderCard" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                                            <Setter TargetName="ProviderCard" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="ProviderCard" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                            <Setter TargetName="ProviderCard" Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    Text="{Binding Name}"
+                                                    FontSize="{DynamicResource FontSizeSmall}"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    VerticalAlignment="Center"/>
+                                                <Border
+                                                    Grid.Column="1"
+                                                    Background="{DynamicResource AccentSoftBrush}"
+                                                    BorderBrush="{DynamicResource AccentBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="3"
+                                                    Padding="5,1"
+                                                    Margin="6,0,0,0"
+                                                    VerticalAlignment="Center">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock
+                                                        Text="当前"
+                                                        FontSize="10"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{DynamicResource AccentTextBrush}"/>
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock
+                                                Text="{Binding DisplayModel}"
+                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                FontSize="10.5"
+                                                Foreground="{DynamicResource TextMutedBrush}"
+                                                TextTrimming="CharacterEllipsis"
+                                                Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <!-- 底部删除操作 -->
+                            <Border
+                                Grid.Row="2"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="0,1,0,0"
+                                Padding="8,6">
+                                <Button
+                                    Content="删除选中供应商"
+                                    Command="{Binding RemoveProviderCommand}"
+                                    Style="{StaticResource GhostButton}"
+                                    HorizontalAlignment="Stretch"
+                                    Height="24"
+                                    FontSize="{DynamicResource FontSizeCaption}"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- 右侧供应商表单 + 底部操作栏（无固定 Width，全自适应拉伸） -->
+                    <Grid x:Name="ProviderFormPanel" Grid.Row="1" Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <ScrollViewer
+                            Grid.Row="0"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel
+                                Margin="22,18,22,20"
+                                MaxWidth="660"
+                                HorizontalAlignment="Stretch">
+                                <TextBlock
+                                    Text="供应商连接配置"
+                                    FontSize="{DynamicResource FontSizeTitle}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock
+                                    Text="为不同接口命名并配置凭据，获取模型后点击「保存配置」即可切换启用。"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    TextWrapping="Wrap"
+                                    Margin="0,4,0,14"/>
+
+                                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,16"/>
+
+                                <!-- 供应商名称 -->
+                                <TextBlock
+                                    Text="供应商名称"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Margin="0,0,0,6"/>
+                                <TextBox
+                                    Style="{StaticResource DesktopTextBox}"
+                                    controls:TextBoxHelper.Placeholder="例如：DeepSeek / 公司内网 OpenAI"
+                                    Text="{Binding ProviderName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                <TextBlock
+                                    Text="仅用于区分不同服务来源，可随时修改。"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    TextWrapping="Wrap"
+                                    Margin="0,5,0,16"/>
+
+                                <!-- API 地址 -->
+                                <TextBlock
+                                    Text="API 地址"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Margin="0,0,0,6"/>
+                                <TextBox
+                                    Style="{StaticResource DesktopTextBox}"
+                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                    controls:TextBoxHelper.Placeholder="https://api.example.com/v1"
+                                    Text="{Binding BaseUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                <TextBlock
+                                    Text="需包含协议头与版本路径，例如 https://api.openai.com/v1"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    TextWrapping="Wrap"
+                                    Margin="0,5,0,16"/>
+
+                                <!-- API Key -->
+                                <TextBlock
+                                    Text="API Key"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Margin="0,0,0,6"/>
+                                <Grid>
+                                    <TextBox
+                                        x:Name="ApiKeyInput"
+                                        Style="{StaticResource DesktopTextBox}"
+                                        FontFamily="{DynamicResource FontFamilyMono}"
+                                        controls:TextBoxHelper.Placeholder="输入访问密钥（sk-...）"
+                                        Text="{Binding ApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <TextBox
+                                        Text="{Binding ApiKeyMask, Mode=OneWay}"
+                                        FontFamily="{DynamicResource FontFamilyMono}"
+                                        IsHitTestVisible="False"
+                                        Focusable="False">
+                                        <TextBox.Style>
+                                            <Style TargetType="TextBox" BasedOn="{StaticResource DesktopTextBox}">
+                                                <Style.Triggers>
+                                                    <DataTrigger
+                                                        Binding="{Binding IsKeyboardFocusWithin, ElementName=ApiKeyInput}"
+                                                        Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding ApiKeyMask}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBox.Style>
+                                    </TextBox>
+                                </Grid>
+                                <TextBlock
+                                    Text="当前活动配置保存在本机用户目录 ai-settings.json，请勿提交到版本库。"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    TextWrapping="Wrap"
+                                    Margin="0,5,0,16"/>
+
+                                <!-- 启用模型（多选） + 获取模型 -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="启用模型（可多选）"
+                                            FontSize="{DynamicResource FontSizeSmall}"
+                                            FontWeight="SemiBold"
+                                            Foreground="{DynamicResource TextPrimaryBrush}"
+                                            VerticalAlignment="Center"/>
+                                        <Border
+                                            Background="{DynamicResource AccentSoftBrush}"
+                                            BorderBrush="{DynamicResource AccentBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="3"
+                                            Padding="6,1"
+                                            Margin="8,0,0,0"
+                                            VerticalAlignment="Center">
+                                            <TextBlock
+                                                Text="{Binding SelectedModelsSummary}"
+                                                FontSize="10.5"
+                                                FontWeight="SemiBold"
+                                                Foreground="{DynamicResource AccentTextBrush}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <Button
+                                        Grid.Column="1"
+                                        Content="获取模型"
+                                        Command="{Binding GetModelsCommand}"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Height="{DynamicResource ControlHeightSm}"
+                                        MinHeight="{DynamicResource ControlHeightSm}"
+                                        MinWidth="82"/>
+                                </Grid>
+
+                                <!-- 已选模型标签预览 -->
+                                <ItemsControl
+                                    ItemsSource="{Binding SelectedModels}"
+                                    Margin="0,2,0,4">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border
+                                                Background="{DynamicResource AccentSoftBrush}"
+                                                BorderBrush="{DynamicResource AccentBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="3"
+                                                Padding="7,2"
+                                                Margin="0,0,6,6">
+                                                <TextBlock
+                                                    Text="{Binding}"
+                                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                                    FontSize="11"
+                                                    Foreground="{DynamicResource AccentTextBrush}"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- 可勾选模型列表 -->
+                                <Border
+                                    Background="{DynamicResource SurfaceSecondaryBrush}"
+                                    BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{DynamicResource RadiusSm}"
+                                    MaxHeight="170"
+                                    Margin="0,2,0,14">
+                                    <Grid>
+                                        <ScrollViewer
+                                            VerticalScrollBarVisibility="Auto"
+                                            HorizontalScrollBarVisibility="Disabled">
+                                            <ScrollViewer.Style>
+                                                <Style TargetType="ScrollViewer">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasModelOptions}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ScrollViewer.Style>
+                                            <ItemsControl ItemsSource="{Binding ModelOptions}" Padding="4,4">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox
+                                                            IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                            Content="{Binding ModelId}"
+                                                            FontFamily="{DynamicResource FontFamilyMono}"
+                                                            FontSize="{DynamicResource FontSizeSmall}"
+                                                            Foreground="{DynamicResource TextPrimaryBrush}"
+                                                            Margin="6,4"
+                                                            Cursor="Hand"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+
+                                        <TextBlock
+                                            Text="点击右上角「获取模型」拉取可用列表，并勾选需要启用的模型。"
+                                            FontSize="{DynamicResource FontSizeCaption}"
+                                            Foreground="{DynamicResource TextMutedBrush}"
+                                            TextWrapping="Wrap"
+                                            Padding="12,14">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasModelOptions}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
+
+                                <!-- 默认对话模型 -->
+                                <TextBlock
+                                    Text="默认对话模型"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Margin="0,0,0,6"/>
+                                <ComboBox
+                                    Style="{StaticResource DesktopComboBox}"
+                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                    ItemsSource="{Binding SelectedModels}"
+                                    SelectedItem="{Binding ModelId, Mode=TwoWay}"/>
+
+                                <!-- 思考强度 -->
+                                <TextBlock
+                                    Text="思考强度"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Margin="0,16,0,6"/>
+                                <ComboBox
+                                    Style="{StaticResource DesktopComboBox}"
+                                    ItemsSource="{Binding ReasoningEffortOptions}"
+                                    SelectedItem="{Binding SelectedReasoningEffort, Mode=TwoWay}"
+                                    HorizontalAlignment="Left"
+                                    MinWidth="160"/>
+                                <TextBlock
+                                    Text="仅对支持思考强度的推理模型生效；选择「默认」时不向接口附加该参数。"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    TextWrapping="Wrap"
+                                    Margin="0,5,0,0"/>
+
+                                <!-- 状态反馈条（有消息时才显示） -->
+                                <Border
+                                    Margin="0,16,0,0"
+                                    Padding="10,8"
+                                    CornerRadius="{DynamicResource RadiusSm}"
+                                    Background="{DynamicResource SurfaceSecondaryBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding StatusMessage}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding StatusMessage}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock
+                                        Text="{Binding StatusMessage}"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        Foreground="{DynamicResource AccentTextBrush}"
+                                        TextWrapping="Wrap"/>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 底部操作栏 -->
+                        <Border
+                            Grid.Row="1"
+                            Background="{DynamicResource SurfaceSecondaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="0,1,0,0"
+                            Padding="16,10">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button
+                                    Content="恢复已保存"
+                                    Command="{Binding CancelCommand}"
+                                    Style="{StaticResource SecondaryButton}"
+                                    MinWidth="84"
+                                    Margin="0,0,8,0"/>
+                                <Button
+                                    Content="保存配置"
+                                    Command="{Binding SaveCommand}"
+                                    Style="{StaticResource PrimaryButton}"
+                                    MinWidth="84"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- 分组 1：通用设置（占位） -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedSectionIndex}" Value="1">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
+                    <StackPanel Margin="22,18,22,20" MaxWidth="660" HorizontalAlignment="Stretch">
+                        <TextBlock
+                            Text="通用设置"
+                            FontSize="{DynamicResource FontSizeTitle}"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock
+                            Text="管理工作台外观、排版字号与交互偏好。"
+                            FontSize="{DynamicResource FontSizeSmall}"
+                            Foreground="{DynamicResource TextMutedBrush}"
+                            TextWrapping="Wrap"
+                            Margin="0,4,0,16"/>
+                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,18"/>
+                        <Border
+                            Background="{DynamicResource SurfaceSecondaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource RadiusSm}"
+                            Padding="16,14">
+                            <TextBlock
+                                Text="外观主题、字号偏好与启动行为等设置项预留在此，后续版本逐步接入。"
+                                FontSize="{DynamicResource FontSizeSmall}"
+                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                LineHeight="22"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 分组 2：工具与安全（占位） -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedSectionIndex}" Value="2">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
+                    <StackPanel Margin="22,18,22,20" MaxWidth="660" HorizontalAlignment="Stretch">
+                        <TextBlock
+                            Text="工具与安全"
+                            FontSize="{DynamicResource FontSizeTitle}"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock
+                            Text="配置本地工具权限、审批确认策略与工作区路径边界。"
+                            FontSize="{DynamicResource FontSizeSmall}"
+                            Foreground="{DynamicResource TextMutedBrush}"
+                            TextWrapping="Wrap"
+                            Margin="0,4,0,16"/>
+                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,18"/>
+                        <Border
+                            Background="{DynamicResource SurfaceSecondaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource RadiusSm}"
+                            Padding="16,14">
+                            <TextBlock
+                                Text="本地工具启停、风险审批策略与工作区路径限制等设置项预留在此，后续版本逐步接入。"
+                                FontSize="{DynamicResource FontSizeSmall}"
+                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                LineHeight="22"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 分组 3：关于（占位） -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedSectionIndex}" Value="3">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
+                    <StackPanel Margin="22,18,22,20" MaxWidth="660" HorizontalAlignment="Stretch">
+                        <TextBlock
+                            Text="关于 Portal Agent"
+                            FontSize="{DynamicResource FontSizeTitle}"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock
+                            Text="SIEMENS ENGINEERING WORKBENCH"
+                            FontFamily="{DynamicResource FontFamilyMono}"
+                            FontSize="{DynamicResource FontSizeCaption}"
+                            Foreground="{DynamicResource AccentTextBrush}"
+                            Margin="0,4,0,16"/>
+                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,18"/>
+                        <Border
+                            Background="{DynamicResource SurfaceSecondaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource RadiusSm}"
+                            Padding="16,14">
+                            <TextBlock
+                                Text="面向西门子工业自动化工程场景的桌面智能体工作台。更多版本与诊断信息预留在此。"
+                                FontSize="{DynamicResource FontSizeSmall}"
+                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                LineHeight="22"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
     </Grid>
-</controls:PortalWindow>
+</UserControl>
