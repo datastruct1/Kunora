@@ -22,6 +22,7 @@ namespace Agent.View.ViewModels
 
         private ChatSession _currentSession;
         private CancellationTokenSource _sendCts;
+        private bool _isSwitchingSession;
         private bool _isSyncingQuickModel;
 
         public MainViewModel(
@@ -60,7 +61,9 @@ namespace Agent.View.ViewModels
             OpenSettingCommand = new RelayCommand(OpenSetting);
             CloseSettingCommand = new RelayCommand(CloseSetting, () => IsSettingsOpen);
             ClearMessagesCommand = new RelayCommand(
-                StartNewSession, () => !IsSending && ChatMessages.Count > 0);
+                StartNewSession, () => !IsSending);
+            DeleteSessionCommand = new RelayCommand(
+                DeleteCurrentSession, () => !IsSending && _currentSession != null);
 
             LoadInitialSession();
         }
@@ -90,6 +93,24 @@ namespace Agent.View.ViewModels
         }
 
         public ObservableCollection<ChatItemViewModel> ChatMessages { get; }
+
+        public ObservableCollection<ChatSession> Sessions { get; } = new ObservableCollection<ChatSession>();
+
+        private ChatSession _selectedSession;
+        public ChatSession SelectedSession
+        {
+            get => _selectedSession;
+            set
+            {
+                if (SetProperty(ref _selectedSession, value, nameof(SelectedSession)) &&
+                    !_isSwitchingSession &&
+                    value != null &&
+                    !IsSending)
+                {
+                    SwitchToSession(value);
+                }
+            }
+        }
         public ObservableCollection<string> QuickModels { get; }
         public IReadOnlyList<string> ReasoningEffortOptions => SettingViewModel.ReasoningEffortOptions;
 
@@ -204,6 +225,7 @@ namespace Agent.View.ViewModels
         public ICommand OpenSettingCommand { get; }
         public ICommand CloseSettingCommand { get; }
         public ICommand ClearMessagesCommand { get; }
+        public ICommand DeleteSessionCommand { get; }
 
         private async Task SendMessageAsync()
         {
@@ -352,6 +374,7 @@ namespace Agent.View.ViewModels
                 }
 
                 _sessionStore.Save(_currentSession);
+                PromoteCurrentSession();
                 RefreshContextUsage();
             }
         }
@@ -376,9 +399,30 @@ namespace Agent.View.ViewModels
         {
             if (IsSending) return;
 
-            _currentSession = new ChatSession();
-            ChatMessages.Clear();
-            RefreshContextUsage();
+            var newSession = new ChatSession();
+            Sessions.Insert(0, newSession);
+            SwitchToSession(newSession);
+        }
+
+        private void DeleteCurrentSession()
+        {
+            if (IsSending || _currentSession == null)
+                return;
+
+            var toDelete = _currentSession;
+            _sessionStore.Delete(toDelete.Id);
+            Sessions.Remove(toDelete);
+
+            if (Sessions.Count > 0)
+            {
+                SwitchToSession(Sessions[0]);
+            }
+            else
+            {
+                var fresh = new ChatSession();
+                Sessions.Add(fresh);
+                SwitchToSession(fresh);
+            }
         }
 
         #endregion
@@ -392,12 +436,64 @@ namespace Agent.View.ViewModels
 
         private void LoadInitialSession()
         {
-            _currentSession = _sessionStore.LoadLatest() ?? new ChatSession();
+            Sessions.Clear();
+            foreach (var s in _sessionStore.ListAll())
+            {
+                Sessions.Add(s);
+            }
+
+            if (Sessions.Count == 0)
+            {
+                Sessions.Add(new ChatSession());
+            }
+
+            SwitchToSession(Sessions[0]);
+        }
+
+        private void SwitchToSession(ChatSession session)
+        {
+            _isSwitchingSession = true;
+            try
+            {
+                _currentSession = session;
+                SelectedSession = session;
+                RenderSessionMessages(session);
+                RefreshContextUsage();
+            }
+            finally
+            {
+                _isSwitchingSession = false;
+            }
+        }
+
+        private void PromoteCurrentSession()
+        {
+            if (_currentSession == null)
+                return;
+
+            var index = Sessions.IndexOf(_currentSession);
+            if (index > 0)
+            {
+                _isSwitchingSession = true;
+                try
+                {
+                    Sessions.Move(index, 0);
+                    SelectedSession = _currentSession;
+                }
+                finally
+                {
+                    _isSwitchingSession = false;
+                }
+            }
+        }
+
+        private void RenderSessionMessages(ChatSession session)
+        {
             ChatMessages.Clear();
 
             // 建立 ToolCallId -> 执行结果 的映射，恢复历史工具调用折叠气泡
             var toolResultMap = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var msg in _currentSession.Messages)
+            foreach (var msg in session.Messages)
             {
                 if (msg.Role == AgentRole.Tool && !string.IsNullOrEmpty(msg.ToolCallId))
                 {
@@ -405,7 +501,7 @@ namespace Agent.View.ViewModels
                 }
             }
 
-            foreach (var msg in _currentSession.Messages)
+            foreach (var msg in session.Messages)
             {
                 if (msg.Role == AgentRole.User)
                 {

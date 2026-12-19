@@ -29,6 +29,14 @@
     <CornerRadius x:Key="RadiusSm">4</CornerRadius>
     <CornerRadius x:Key="RadiusMd">6</CornerRadius>
 
+    <!-- 结构性风格 Tokens（由 AppearanceTheme 动态切换，拉开默认/Material 3/毛玻璃差异） -->
+    <CornerRadius x:Key="ButtonCornerRadius">4</CornerRadius>
+    <CornerRadius x:Key="ComposerCornerRadius">4</CornerRadius>
+    <CornerRadius x:Key="AssistantBubbleCornerRadius">4</CornerRadius>
+    <Thickness x:Key="SecondaryButtonBorderThickness">1</Thickness>
+    <Thickness x:Key="ComposerDockBorderThickness">0,1,0,0</Thickness>
+    <Thickness x:Key="AssistantBubbleBorderThickness">2.5,0,0,0</Thickness>
+
     <!-- 核心结构尺寸 -->
     <sys:Double x:Key="TitleBarHeight">36</sys:Double>
     <sys:Double x:Key="StatusBarHeight">26</sys:Double>

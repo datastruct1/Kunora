@@ -1,5 +1,9 @@
+using Agent.View.Services;
+using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 
 namespace Agent.View.Controls
 {
@@ -52,7 +56,52 @@ namespace Agent.View.Controls
         {
             // 确保继承自 PortalWindow 的所有子窗口（如 MainView / SettingView）自动应用统一样式模板。
             SetResourceReference(StyleProperty, typeof(PortalWindow));
+            SourceInitialized += OnPortalSourceInitialized;
+            Closed += OnPortalClosed;
         }
+
+        private void OnPortalSourceInitialized(object sender, EventArgs e)
+        {
+            AppearanceTheme.ThemeChanged += OnAppearanceThemeChanged;
+            ApplyDwmWindowAttributes();
+        }
+
+        private void OnPortalClosed(object sender, EventArgs e)
+        {
+            AppearanceTheme.ThemeChanged -= OnAppearanceThemeChanged;
+        }
+
+        private void OnAppearanceThemeChanged(object sender, EventArgs e)
+        {
+            ApplyDwmWindowAttributes();
+        }
+
+        private void ApplyDwmWindowAttributes()
+        {
+            try
+            {
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd == IntPtr.Zero)
+                    return;
+
+                var useDark = AppearanceTheme.ColorMode == ThemeColorMode.Dark ? 1 : 0;
+                DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int));
+
+                var cornerPref = DwmwcpRound;
+                DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref cornerPref, sizeof(int));
+            }
+            catch
+            {
+                // 旧版 Windows 不支持相关 DWM 属性时静默忽略
+            }
+        }
+
+        private const int DwmwaUseImmersiveDarkMode = 20;
+        private const int DwmwaWindowCornerPreference = 33;
+        private const int DwmwcpRound = 2;
+
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
 
         public string Subtitle
         {

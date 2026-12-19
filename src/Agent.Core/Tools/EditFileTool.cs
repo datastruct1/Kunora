@@ -10,6 +10,8 @@ namespace Agent.Core.Tools
 {
     public class EditFileTool : IAgentTool
     {
+        private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+
         public string Name => "edit_file";
 
         public string Description => "精确替换本地文件中的指定文本片段。比 write_file 更安全，适合局部修改已有代码或配置；调用前应先用 read_file 确认上下文。";
@@ -80,7 +82,7 @@ namespace Agent.Core.Tools
             }
             var updated = content.Substring(0, firstIndex) + newText +
                 content.Substring(firstIndex + oldText.Length);
-            File.WriteAllText(path, updated, Encoding.UTF8);
+            File.WriteAllText(path, updated, Utf8NoBom);
             return Task.FromResult($"已成功修改文件：{path}");
         }
     }

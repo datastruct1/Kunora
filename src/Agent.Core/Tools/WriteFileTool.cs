@@ -10,6 +10,8 @@ namespace Agent.Core.Tools
 {
     public class WriteFileTool : IAgentTool
     {
+        private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+
         public string Name => "write_file";
 
         public string Description => "将完整文本内容写入指定本地文件。支持自动创建不存在的父目录；当目标文件已存在时默认拒绝覆盖，除非显式传入 overwrite=true。";
@@ -67,7 +69,7 @@ namespace Agent.Core.Tools
             {
                 if (!string.IsNullOrWhiteSpace(dir))
                     Directory.CreateDirectory(dir);
-                File.WriteAllText(path, content, Encoding.UTF8);
+                File.WriteAllText(path, content, Utf8NoBom);
                 var lineCount = content.Length == 0 ? 0 : content.Split('\n').Length;
                 var action = existed ? "覆盖" : "新建";
                 return Task.FromResult($"写入成功（{action}）：{path}，共 {lineCount} 行，{content.Length} 字符。");

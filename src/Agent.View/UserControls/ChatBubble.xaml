@@ -7,13 +7,13 @@
     <Border SnapsToDevicePixels="True">
         <Border.Style>
             <Style TargetType="Border">
-                <!-- 默认（Assistant）：左对齐全宽工程工作台回复块 + 左侧西门子青色标识线 -->
+                <!-- 默认（Assistant）：左对齐回复块（默认工业左竖线 / Material 3 圆润卡片 / Glass 磨砂亮边） -->
                 <Setter Property="HorizontalAlignment" Value="Stretch"/>
                 <Setter Property="Margin" Value="0,0,12,16"/>
-                <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}"/>
+                <Setter Property="CornerRadius" Value="{DynamicResource AssistantBubbleCornerRadius}"/>
                 <Setter Property="Background" Value="{DynamicResource AssistantMessageBackgroundBrush}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                <Setter Property="BorderThickness" Value="2.5,0,0,0"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource AssistantBubbleBorderBrush}"/>
+                <Setter Property="BorderThickness" Value="{DynamicResource AssistantBubbleBorderThickness}"/>
                 <Setter Property="Padding" Value="14,10,12,12"/>
                 <Style.Triggers>
                     <!-- 用户消息：右对齐紧凑青色气泡，与 AI 回复形成清晰对比 -->
@@ -106,7 +106,7 @@
                     </TextBox.Style>
                 </TextBox>
 
-                <!-- AI 回复：Markdown 结构化富文本渲染（代码块、行内代码、标题、列表、工具状态徽标） -->
+                <!-- AI 回复：Markdown 结构化富文本渲染（代码块语法高亮、表格、行内代码、标题、列表、引用） -->
                 <RichTextBox
                     x:Name="MarkdownContentBox"
                     IsReadOnly="True"

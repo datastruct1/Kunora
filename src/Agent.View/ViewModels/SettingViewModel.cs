@@ -186,7 +186,115 @@ namespace Agent.View.ViewModels
             _selectedProvider = null;
             SelectedProvider = target;
             StatusMessage = string.Empty;
+            NotifyAppearanceChanged();
         }
+
+        #region appearance
+        public bool IsLightMode
+        {
+            get => AppearanceTheme.ColorMode == ThemeColorMode.Light;
+            set
+            {
+                if (value && AppearanceTheme.ColorMode != ThemeColorMode.Light)
+                {
+                    AppearanceTheme.SetAppearance(ThemeColorMode.Light, AppearanceTheme.VisualStyle);
+                    NotifyAppearanceChanged();
+                }
+            }
+        }
+
+        public bool IsDarkMode
+        {
+            get => AppearanceTheme.ColorMode == ThemeColorMode.Dark;
+            set
+            {
+                if (value && AppearanceTheme.ColorMode != ThemeColorMode.Dark)
+                {
+                    AppearanceTheme.SetAppearance(ThemeColorMode.Dark, AppearanceTheme.VisualStyle);
+                    NotifyAppearanceChanged();
+                }
+            }
+        }
+
+        public bool IsDefaultStyle
+        {
+            get => AppearanceTheme.VisualStyle == UiVisualStyle.Default;
+            set
+            {
+                if (value && AppearanceTheme.VisualStyle != UiVisualStyle.Default)
+                {
+                    AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.Default);
+                    NotifyAppearanceChanged();
+                }
+            }
+        }
+
+        public bool IsMaterialStyle
+        {
+            get => AppearanceTheme.VisualStyle == UiVisualStyle.Material3;
+            set
+            {
+                if (value && AppearanceTheme.VisualStyle != UiVisualStyle.Material3)
+                {
+                    AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.Material3);
+                    NotifyAppearanceChanged();
+                }
+            }
+        }
+
+        public bool IsFluentStyle
+        {
+            get => AppearanceTheme.VisualStyle == UiVisualStyle.Win11Fluent;
+            set
+            {
+                if (value && AppearanceTheme.VisualStyle != UiVisualStyle.Win11Fluent)
+                {
+                    AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.Win11Fluent);
+                    NotifyAppearanceChanged();
+                }
+            }
+        }
+
+        public bool IsJetBrainsStyle
+        {
+            get => AppearanceTheme.VisualStyle == UiVisualStyle.JetBrainsDev;
+            set
+            {
+                if (value && AppearanceTheme.VisualStyle != UiVisualStyle.JetBrainsDev)
+                {
+                    AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.JetBrainsDev);
+                    NotifyAppearanceChanged();
+                }
+            }
+        }
+
+        public bool IsScadaStyle
+        {
+            get => AppearanceTheme.VisualStyle == UiVisualStyle.ScadaConsole;
+            set
+            {
+                if (value && AppearanceTheme.VisualStyle != UiVisualStyle.ScadaConsole)
+                {
+                    AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.ScadaConsole);
+                    NotifyAppearanceChanged();
+                }
+            }
+        }
+
+        public string CurrentAppearanceSummary => AppearanceTheme.GetSummary();
+
+        private void NotifyAppearanceChanged()
+        {
+            OnPropertyChanged(nameof(IsLightMode));
+            OnPropertyChanged(nameof(IsDarkMode));
+            OnPropertyChanged(nameof(IsDefaultStyle));
+            OnPropertyChanged(nameof(IsMaterialStyle));
+            OnPropertyChanged(nameof(IsFluentStyle));
+            OnPropertyChanged(nameof(IsJetBrainsStyle));
+            OnPropertyChanged(nameof(IsScadaStyle));
+            OnPropertyChanged(nameof(CurrentAppearanceSummary));
+        }
+        #endregion
 
         #region property
         private int _selectedSectionIndex;

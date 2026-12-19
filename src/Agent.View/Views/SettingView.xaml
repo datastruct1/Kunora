@@ -24,10 +24,65 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!-- 可视化主题/风格预览选择卡片 -->
+        <Style x:Key="AppearanceOptionCard" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border
+                            x:Name="CardBorder"
+                            Background="{DynamicResource SurfacePrimaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1.5"
+                            CornerRadius="{DynamicResource RadiusSm}"
+                            Padding="10"
+                            SnapsToDevicePixels="True">
+                            <Grid>
+                                <ContentPresenter/>
+                                <Border
+                                    x:Name="SelectedDot"
+                                    Width="16"
+                                    Height="16"
+                                    CornerRadius="8"
+                                    Background="{DynamicResource AccentBrush}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Top"
+                                    Margin="0,-2,-2,0"
+                                    Visibility="Collapsed">
+                                    <Path
+                                        Data="M 3.5,8 L 6.5,11 L 12.5,5"
+                                        Stroke="White"
+                                        StrokeThickness="1.8"
+                                        StrokeStartLineCap="Round"
+                                        StrokeEndLineCap="Round"
+                                        StrokeLineJoin="Round"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
+                                <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource SurfaceSecondaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="SelectedDot" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <!-- 内嵌式桌面设置页：顶部返回栏 + 自适应分组导航 + 自适应配置内容区 -->
-    <Grid Background="{DynamicResource SurfacePrimaryBrush}">
+    <Grid Background="{DynamicResource ChatCanvasBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -223,6 +278,9 @@
 
             <!-- 右侧内容区 -->
             <Grid x:Name="SectionContentArea" Grid.Row="1" Grid.Column="1">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="SectionContentTranslate" Y="0"/>
+                </Grid.RenderTransform>
                 <!-- 分组 0：供应商与模型（宽屏左右分栏，中小屏上下分栏） -->
                 <Grid x:Name="ProviderSplitGrid">
                     <Grid.Style>
@@ -721,7 +779,7 @@
                     </Grid>
                 </Grid>
 
-                <!-- 分组 1：通用设置（占位） -->
+                <!-- 分组 1：通用设置（主题明暗模式 + UI 视觉风格 + 实时预览） -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ScrollViewer.Style>
                         <Style TargetType="ScrollViewer">
@@ -733,31 +791,423 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <StackPanel Margin="22,18,22,20" MaxWidth="660" HorizontalAlignment="Stretch">
+                    <StackPanel Margin="22,18,22,24" MaxWidth="720" HorizontalAlignment="Stretch">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="外观与主题"
+                                    FontSize="{DynamicResource FontSizeTitle}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock
+                                    Text="即时切换浅色/深色与五种 UI 视觉风格，自动保存偏好。"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    TextWrapping="Wrap"
+                                    Margin="0,4,0,0"/>
+                            </StackPanel>
+                            <Border
+                                Grid.Column="1"
+                                Background="{DynamicResource AccentSoftBrush}"
+                                BorderBrush="{DynamicResource AccentBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{DynamicResource RadiusSm}"
+                                Padding="10,5"
+                                VerticalAlignment="Center">
+                                <TextBlock
+                                    Text="{Binding CurrentAppearanceSummary}"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource AccentTextBrush}"/>
+                            </Border>
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,16,0,18"/>
+
+                        <!-- 明暗模式 -->
                         <TextBlock
-                            Text="通用设置"
-                            FontSize="{DynamicResource FontSizeTitle}"
-                            FontWeight="SemiBold"
-                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <TextBlock
-                            Text="管理工作台外观、排版字号与交互偏好。"
+                            Text="明暗模式"
                             FontSize="{DynamicResource FontSizeSmall}"
-                            Foreground="{DynamicResource TextMutedBrush}"
-                            TextWrapping="Wrap"
-                            Margin="0,4,0,16"/>
-                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,18"/>
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextPrimaryBrush}"
+                            Margin="0,0,0,10"/>
+
+                        <UniformGrid Columns="2" Margin="0,0,-10,20">
+                            <!-- 浅色模式卡片 -->
+                            <RadioButton
+                                GroupName="ColorModeGroup"
+                                Style="{StaticResource AppearanceOptionCard}"
+                                IsChecked="{Binding IsLightMode, Mode=TwoWay}"
+                                Margin="0,0,10,0">
+                                <StackPanel>
+                                    <Border
+                                        Height="58"
+                                        CornerRadius="6"
+                                        Background="#F2F5FA"
+                                        BorderBrush="#D5DDE8"
+                                        BorderThickness="1"
+                                        Padding="6"
+                                        Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="10"/>
+                                                <RowDefinition Height="*"/>
+                                            </Grid.RowDefinitions>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Ellipse Width="5" Height="5" Fill="#E06C75" Margin="0,0,3,0"/>
+                                                <Ellipse Width="5" Height="5" Fill="#E5C07B" Margin="0,0,3,0"/>
+                                                <Ellipse Width="5" Height="5" Fill="#5CB85C"/>
+                                            </StackPanel>
+                                            <Grid Grid.Row="1" Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="22"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="#E3E9F2" CornerRadius="3" Margin="0,0,4,0"/>
+                                                <Border Grid.Column="1" Background="#FFFFFF" CornerRadius="3" Padding="5">
+                                                    <StackPanel>
+                                                        <Border Height="5" Width="46" HorizontalAlignment="Left" Background="#1A73E8" CornerRadius="2" Margin="0,0,0,4"/>
+                                                        <Border Height="4" Background="#D8E0EA" CornerRadius="2" Margin="0,0,0,3"/>
+                                                        <Border Height="4" Width="64" HorizontalAlignment="Left" Background="#E4EAF2" CornerRadius="2"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock
+                                        Text="浅色模式"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="明亮清爽，适合白天工程办公"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- 深色模式卡片 -->
+                            <RadioButton
+                                GroupName="ColorModeGroup"
+                                Style="{StaticResource AppearanceOptionCard}"
+                                IsChecked="{Binding IsDarkMode, Mode=TwoWay}"
+                                Margin="0,0,10,0">
+                                <StackPanel>
+                                    <Border
+                                        Height="58"
+                                        CornerRadius="6"
+                                        Background="#12161E"
+                                        BorderBrush="#2E3748"
+                                        BorderThickness="1"
+                                        Padding="6"
+                                        Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="10"/>
+                                                <RowDefinition Height="*"/>
+                                            </Grid.RowDefinitions>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Ellipse Width="5" Height="5" Fill="#E06C75" Margin="0,0,3,0"/>
+                                                <Ellipse Width="5" Height="5" Fill="#E5C07B" Margin="0,0,3,0"/>
+                                                <Ellipse Width="5" Height="5" Fill="#5CB85C"/>
+                                            </StackPanel>
+                                            <Grid Grid.Row="1" Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="22"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="#1B2230" CornerRadius="3" Margin="0,0,4,0"/>
+                                                <Border Grid.Column="1" Background="#1F2736" CornerRadius="3" Padding="5">
+                                                    <StackPanel>
+                                                        <Border Height="5" Width="46" HorizontalAlignment="Left" Background="#5C9EFF" CornerRadius="2" Margin="0,0,0,4"/>
+                                                        <Border Height="4" Background="#364156" CornerRadius="2" Margin="0,0,0,3"/>
+                                                        <Border Height="4" Width="64" HorizontalAlignment="Left" Background="#2C3648" CornerRadius="2"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock
+                                        Text="深色模式"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="柔和低眩光，适合夜间长时调试"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </UniformGrid>
+
+                        <!-- UI 视觉风格 -->
+                        <TextBlock
+                            Text="UI 视觉风格"
+                            FontSize="{DynamicResource FontSizeSmall}"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextPrimaryBrush}"
+                            Margin="0,0,0,10"/>
+
+                        <UniformGrid x:Name="UiStyleGrid" Columns="3" Margin="0,0,-10,10">
+                            <!-- 默认工业风 -->
+                            <RadioButton
+                                GroupName="UiStyleGroup"
+                                Style="{StaticResource AppearanceOptionCard}"
+                                IsChecked="{Binding IsDefaultStyle, Mode=TwoWay}"
+                                Margin="0,0,10,10">
+                                <StackPanel>
+                                    <Border
+                                        Height="62"
+                                        CornerRadius="2"
+                                        Background="#ECEFF3"
+                                        BorderBrush="#B8C3D0"
+                                        BorderThickness="1"
+                                        Padding="6"
+                                        Margin="0,0,0,8">
+                                        <Border Background="#FFFFFF" BorderBrush="#D0D8E2" BorderThickness="1" CornerRadius="2" Padding="6">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <Border Height="7" Width="40" HorizontalAlignment="Left" Background="#008787" CornerRadius="1" Margin="0,0,0,5"/>
+                                                <Border Height="4" Background="#DCE2E9" CornerRadius="1" Margin="0,0,0,4"/>
+                                                <Border Height="4" Width="56" HorizontalAlignment="Left" Background="#E8EDF2" CornerRadius="1"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Border>
+                                    <TextBlock
+                                        Text="默认工业风"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="西门子青绿 · 精密硬朗线条"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- Google Material 3 -->
+                            <RadioButton
+                                GroupName="UiStyleGroup"
+                                Style="{StaticResource AppearanceOptionCard}"
+                                IsChecked="{Binding IsMaterialStyle, Mode=TwoWay}"
+                                Margin="0,0,10,10">
+                                <StackPanel>
+                                    <Border
+                                        Height="62"
+                                        CornerRadius="12"
+                                        Background="#EBF0F7"
+                                        BorderBrush="#C6D4EA"
+                                        BorderThickness="1"
+                                        Padding="6"
+                                        Margin="0,0,0,8">
+                                        <Border Background="#FFFFFF" CornerRadius="9" Padding="6">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                                    <Border Height="9" Width="28" Background="#1A73E8" CornerRadius="4.5" Margin="0,0,4,0"/>
+                                                    <Border Height="9" Width="22" Background="#D3E3FD" CornerRadius="4.5"/>
+                                                </StackPanel>
+                                                <Border Height="4" Background="#DCE4F2" CornerRadius="2" Margin="0,0,0,4"/>
+                                                <Border Height="4" Width="52" HorizontalAlignment="Left" Background="#E9EFF8" CornerRadius="2"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Border>
+                                    <TextBlock
+                                        Text="Google Material 3"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="圆润色调层级 · 现代谷歌蓝"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- Windows 11 Fluent 素雅风 -->
+                            <RadioButton
+                                GroupName="UiStyleGroup"
+                                Style="{StaticResource AppearanceOptionCard}"
+                                IsChecked="{Binding IsFluentStyle, Mode=TwoWay}"
+                                Margin="0,0,10,10">
+                                <StackPanel>
+                                    <Border
+                                        Height="62"
+                                        CornerRadius="8"
+                                        Background="#F3F3F3"
+                                        BorderBrush="#D1D1D1"
+                                        BorderThickness="1"
+                                        Padding="6"
+                                        Margin="0,0,0,8">
+                                        <Border
+                                            Background="#FFFFFF"
+                                            BorderBrush="#E0E0E0"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="6">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                                    <Border Height="8" Width="28" Background="#0067C0" CornerRadius="4" Margin="0,0,4,0"/>
+                                                    <Border Height="8" Width="20" Background="#F6F6F6" BorderBrush="#D1D1D1" BorderThickness="1" CornerRadius="4"/>
+                                                </StackPanel>
+                                                <Border Height="4" Background="#E5E5E5" CornerRadius="2" Margin="0,0,0,4"/>
+                                                <Border Height="4" Width="54" HorizontalAlignment="Left" Background="#EFEFEF" CornerRadius="2"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Border>
+                                    <TextBlock
+                                        Text="Windows 11 Fluent"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="素雅中性层次 · 微软 Fluent 蓝"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- JetBrains 极客风 -->
+                            <RadioButton
+                                GroupName="UiStyleGroup"
+                                Style="{StaticResource AppearanceOptionCard}"
+                                IsChecked="{Binding IsJetBrainsStyle, Mode=TwoWay}"
+                                Margin="0,0,10,10">
+                                <StackPanel>
+                                    <Border
+                                        Height="62"
+                                        CornerRadius="5"
+                                        Background="#1E1F22"
+                                        BorderBrush="#43454A"
+                                        BorderThickness="1"
+                                        Padding="6"
+                                        Margin="0,0,0,8">
+                                        <Border
+                                            Background="#2B2D30"
+                                            BorderBrush="#393B40"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="6">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <Border Height="6" Width="34" HorizontalAlignment="Left" Background="#3574F0" CornerRadius="2" Margin="0,0,0,5"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                    <Border Height="4" Width="18" Background="#CF8E6D" CornerRadius="1" Margin="0,0,3,0"/>
+                                                    <Border Height="4" Width="26" Background="#56A8F5" CornerRadius="1" Margin="0,0,3,0"/>
+                                                    <Border Height="4" Width="16" Background="#6AAB73" CornerRadius="1"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Border Height="4" Width="22" Background="#6AAB73" CornerRadius="1" Margin="0,0,3,0"/>
+                                                    <Border Height="4" Width="28" Background="#5E6169" CornerRadius="1"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </Border>
+                                    <TextBlock
+                                        Text="JetBrains 极客风"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="高密度代码感 · Darcula 配色"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- SCADA 控制台 -->
+                            <RadioButton
+                                GroupName="UiStyleGroup"
+                                Style="{StaticResource AppearanceOptionCard}"
+                                IsChecked="{Binding IsScadaStyle, Mode=TwoWay}"
+                                Margin="0,0,10,10">
+                                <StackPanel>
+                                    <Border
+                                        Height="62"
+                                        CornerRadius="1"
+                                        Background="#12171E"
+                                        BorderBrush="#3B495B"
+                                        BorderThickness="1"
+                                        Padding="6"
+                                        Margin="0,0,0,8">
+                                        <Border
+                                            Background="#1B232D"
+                                            BorderBrush="#F0A500"
+                                            BorderThickness="3,0,0,0"
+                                            CornerRadius="1"
+                                            Padding="6">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                                    <Border Height="6" Width="32" Background="#00A8AD" CornerRadius="1" Margin="0,0,4,0"/>
+                                                    <Border Height="6" Width="10" Background="#F0A500" CornerRadius="1"/>
+                                                </StackPanel>
+                                                <Border Height="4" Background="#323F50" CornerRadius="1" Margin="0,0,0,4"/>
+                                                <Border Height="4" Width="48" HorizontalAlignment="Left" Background="#283442" CornerRadius="1"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Border>
+                                    <TextBlock
+                                        Text="SCADA 控制台"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="硬朗仪表盘 · 工业青绿 + 琥珀"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </UniformGrid>
+
+                        <!-- 实时控件预览条 -->
+                        <TextBlock
+                            Text="实时效果预览"
+                            FontSize="{DynamicResource FontSizeSmall}"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextPrimaryBrush}"
+                            Margin="0,0,0,8"/>
+
                         <Border
                             Background="{DynamicResource SurfaceSecondaryBrush}"
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1"
-                            CornerRadius="{DynamicResource RadiusSm}"
-                            Padding="16,14">
-                            <TextBlock
-                                Text="外观主题、字号偏好与启动行为等设置项预留在此，后续版本逐步接入。"
-                                FontSize="{DynamicResource FontSizeSmall}"
-                                Foreground="{DynamicResource TextSecondaryBrush}"
-                                TextWrapping="Wrap"
-                                LineHeight="22"/>
+                            CornerRadius="{DynamicResource RadiusMd}"
+                            Padding="14,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    Style="{StaticResource DesktopTextBox}"
+                                    Text="示例：FUNCTION_BLOCK MotorControl"
+                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    IsReadOnly="True"
+                                    Margin="0,0,10,0"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button
+                                        Content="次操作"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Margin="0,0,8,0"/>
+                                    <Button
+                                        Content="主操作"
+                                        Style="{StaticResource PrimaryButton}"/>
+                                </StackPanel>
+                            </Grid>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>

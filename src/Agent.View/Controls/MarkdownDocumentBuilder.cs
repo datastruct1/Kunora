@@ -116,7 +116,28 @@ namespace Agent.View.Controls
                     continue;
                 }
 
-                // 7. 无序 / 有序列表项
+                // 7. Markdown 表格 (| col1 | col2 | + | --- | --- |)
+                if (i + 1 < lines.Length &&
+                    trimmed.Contains("|") &&
+                    TryParseTableAlignments(lines[i + 1], out var alignments))
+                {
+                    FlushParagraph(doc, paragraphLines, theme);
+                    var headerCells = SplitTableCells(lines[i]);
+                    var dataRows = new List<string[]>();
+                    i += 2;
+                    while (i < lines.Length)
+                    {
+                        var rowTrim = lines[i].Trim();
+                        if (string.IsNullOrWhiteSpace(rowTrim) || !rowTrim.Contains("|"))
+                            break;
+                        dataRows.Add(SplitTableCells(lines[i]));
+                        i++;
+                    }
+                    doc.Blocks.Add(CreateTable(headerCells, alignments, dataRows, theme));
+                    continue;
+                }
+
+                // 8. 无序 / 有序列表项
                 if (TryParseListItem(line, out var prefix, out var itemText))
                 {
                     FlushParagraph(doc, paragraphLines, theme);
@@ -125,7 +146,7 @@ namespace Agent.View.Controls
                     continue;
                 }
 
-                // 8. 普通段落行
+                // 9. 普通段落行
                 paragraphLines.Add(line);
                 i++;
             }
@@ -307,6 +328,9 @@ namespace Agent.View.Controls
         private static Block CreateCodeBlock(string language, string code, ThemePalette theme, FrameworkElement resourceOwner)
         {
             var langText = string.IsNullOrWhiteSpace(language) ? "CODE" : language.ToUpperInvariant();
+            var normalizedCode = (code ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
+            var lineCount = string.IsNullOrEmpty(normalizedCode) ? 0 : normalizedCode.Split('\n').Length;
+            var headerText = lineCount > 0 ? $"{langText} · {lineCount} 行" : langText;
 
             var headerGrid = new Grid();
             headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -314,7 +338,7 @@ namespace Agent.View.Controls
 
             var langLabel = new TextBlock
             {
-                Text = langText,
+                Text = headerText,
                 FontFamily = theme.MonoFont,
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
@@ -332,17 +356,27 @@ namespace Agent.View.Controls
                 Foreground = theme.TextSecondary,
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Padding = new Thickness(6, 2, 6, 2),
+                Padding = new Thickness(8, 2, 8, 2),
                 Cursor = Cursors.Hand,
                 Focusable = false,
                 VerticalAlignment = VerticalAlignment.Center
+            };
+            copyButton.MouseEnter += (s, e) =>
+            {
+                if (Equals(copyButton.Content, "复制"))
+                    copyButton.Foreground = theme.TextPrimary;
+            };
+            copyButton.MouseLeave += (s, e) =>
+            {
+                if (Equals(copyButton.Content, "复制"))
+                    copyButton.Foreground = theme.TextSecondary;
             };
             copyButton.Click += (s, e) =>
             {
                 try
                 {
-                    Clipboard.SetText(code ?? string.Empty);
-                    copyButton.Content = "已复制";
+                    Clipboard.SetText(normalizedCode);
+                    copyButton.Content = "已复制 ✓";
                     copyButton.Foreground = theme.StatusSuccess;
 
                     var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
@@ -371,18 +405,25 @@ namespace Agent.View.Controls
                 Child = headerGrid
             };
 
-            var codeBox = new TextBox
+            var dpi = resourceOwner != null ? VisualTreeHelper.GetDpi(resourceOwner).PixelsPerDip : 1.0;
+            var codeDoc = CodeSyntaxHighlighter.BuildDocument(
+                language,
+                normalizedCode,
+                theme.MonoFont,
+                12.5,
+                theme.SyntaxColors,
+                dpi);
+
+            var codeBox = new RichTextBox
             {
-                Text = code,
+                Document = codeDoc,
                 IsReadOnly = true,
+                IsDocumentEnabled = true,
                 IsTabStop = false,
+                FocusVisualStyle = null,
                 BorderThickness = new Thickness(0),
                 Background = Brushes.Transparent,
-                Foreground = theme.TextPrimary,
-                FontFamily = theme.MonoFont,
-                FontSize = 13,
                 Padding = new Thickness(12, 10, 12, 10),
-                TextWrapping = TextWrapping.NoWrap,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 SelectionBrush = theme.Accent,
@@ -426,6 +467,152 @@ namespace Agent.View.Controls
             {
                 Margin = new Thickness(0)
             };
+        }
+
+        private static Block CreateTable(
+            string[] headerCells,
+            List<TextAlignment> alignments,
+            List<string[]> dataRows,
+            ThemePalette theme)
+        {
+            var colCount = Math.Max(headerCells.Length, alignments.Count);
+            for (var r = 0; r < dataRows.Count; r++)
+            {
+                if (dataRows[r].Length > colCount)
+                    colCount = dataRows[r].Length;
+            }
+
+            var table = new Table
+            {
+                CellSpacing = 0,
+                BorderBrush = theme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 6, 0, 10)
+            };
+
+            for (var c = 0; c < colCount; c++)
+            {
+                table.Columns.Add(new TableColumn());
+            }
+
+            var headerGroup = new TableRowGroup();
+            var headerRow = new TableRow { Background = theme.TableHeaderBackground };
+            for (var c = 0; c < colCount; c++)
+            {
+                var cellText = c < headerCells.Length ? headerCells[c] : string.Empty;
+                var align = c < alignments.Count ? alignments[c] : TextAlignment.Left;
+                var p = new Paragraph
+                {
+                    Margin = new Thickness(0),
+                    FontWeight = FontWeights.SemiBold,
+                    TextAlignment = align,
+                    LineHeight = 20
+                };
+                AppendInlines(p.Inlines, cellText, theme);
+
+                var cell = new TableCell(p)
+                {
+                    Padding = new Thickness(9, 6, 9, 6),
+                    BorderBrush = theme.BorderSubtle,
+                    BorderThickness = new Thickness(0, 0, c == colCount - 1 ? 0 : 1, 1)
+                };
+                headerRow.Cells.Add(cell);
+            }
+            headerGroup.Rows.Add(headerRow);
+            table.RowGroups.Add(headerGroup);
+
+            if (dataRows.Count > 0)
+            {
+                var bodyGroup = new TableRowGroup();
+                for (var r = 0; r < dataRows.Count; r++)
+                {
+                    var isLastRow = r == dataRows.Count - 1;
+                    var row = new TableRow();
+                    if (r % 2 == 1)
+                        row.Background = theme.TableStripeBackground;
+
+                    var cells = dataRows[r];
+                    for (var c = 0; c < colCount; c++)
+                    {
+                        var cellText = c < cells.Length ? cells[c] : string.Empty;
+                        var align = c < alignments.Count ? alignments[c] : TextAlignment.Left;
+                        var p = new Paragraph
+                        {
+                            Margin = new Thickness(0),
+                            TextAlignment = align,
+                            LineHeight = 20
+                        };
+                        AppendInlines(p.Inlines, cellText, theme);
+
+                        var cell = new TableCell(p)
+                        {
+                            Padding = new Thickness(9, 6, 9, 6),
+                            BorderBrush = theme.BorderSubtle,
+                            BorderThickness = new Thickness(0, 0, c == colCount - 1 ? 0 : 1, isLastRow ? 0 : 1)
+                        };
+                        row.Cells.Add(cell);
+                    }
+                    bodyGroup.Rows.Add(row);
+                }
+                table.RowGroups.Add(bodyGroup);
+            }
+
+            return table;
+        }
+
+        private static bool TryParseTableAlignments(string line, out List<TextAlignment> alignments)
+        {
+            alignments = null;
+            if (string.IsNullOrWhiteSpace(line) || !line.Contains("-"))
+                return false;
+
+            var cells = SplitTableCells(line);
+            if (cells.Length == 0)
+                return false;
+
+            var result = new List<TextAlignment>(cells.Length);
+            for (var i = 0; i < cells.Length; i++)
+            {
+                var spec = cells[i].Trim();
+                if (spec.Length < 3)
+                    return false;
+
+                var leftColon = spec.StartsWith(":", StringComparison.Ordinal);
+                var rightColon = spec.EndsWith(":", StringComparison.Ordinal);
+                var inner = spec.Trim(':');
+                if (inner.Length < 1)
+                    return false;
+
+                for (var j = 0; j < inner.Length; j++)
+                {
+                    if (inner[j] != '-')
+                        return false;
+                }
+
+                if (leftColon && rightColon)
+                    result.Add(TextAlignment.Center);
+                else if (rightColon)
+                    result.Add(TextAlignment.Right);
+                else
+                    result.Add(TextAlignment.Left);
+            }
+
+            alignments = result;
+            return true;
+        }
+
+        private static string[] SplitTableCells(string line)
+        {
+            var trimmed = (line ?? string.Empty).Trim();
+            if (trimmed.StartsWith("|", StringComparison.Ordinal))
+                trimmed = trimmed.Substring(1);
+            if (trimmed.EndsWith("|", StringComparison.Ordinal))
+                trimmed = trimmed.Substring(0, trimmed.Length - 1);
+
+            var raw = trimmed.Split('|');
+            for (var i = 0; i < raw.Length; i++)
+                raw[i] = raw[i].Trim();
+            return raw;
         }
 
         private static void AppendInlines(InlineCollection inlines, string text, ThemePalette theme)
@@ -667,15 +854,19 @@ namespace Agent.View.Controls
             public Brush CodeBorder { get; private set; }
             public Brush InlineCodeBackground { get; private set; }
             public Brush InlineCodeForeground { get; private set; }
+            public Brush TableHeaderBackground { get; private set; }
+            public Brush TableStripeBackground { get; private set; }
+            public CodeSyntaxHighlighter.SyntaxColors SyntaxColors { get; private set; }
 
             public static ThemePalette Resolve(FrameworkElement owner)
             {
+                var textPrimary = FindBrush(owner, "TextPrimaryBrush", "#1B222A");
                 return new ThemePalette
                 {
                     BaseFont = Find(owner, "FontFamilyBase", new FontFamily("Segoe UI, Microsoft YaHei UI")),
                     MonoFont = Find(owner, "FontFamilyMono", new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI")),
                     BodyFontSize = FindDouble(owner, "FontSizeBody", 14),
-                    TextPrimary = FindBrush(owner, "TextPrimaryBrush", "#1B222A"),
+                    TextPrimary = textPrimary,
                     TextSecondary = FindBrush(owner, "TextSecondaryBrush", "#4B5766"),
                     TextMuted = FindBrush(owner, "TextMutedBrush", "#7B8796"),
                     Accent = FindBrush(owner, "AccentBrush", "#008787"),
@@ -689,7 +880,18 @@ namespace Agent.View.Controls
                     CodeHeader = FindBrush(owner, "CodeBlockHeaderBrush", "#E9EEF3"),
                     CodeBorder = FindBrush(owner, "CodeBlockBorderBrush", "#D3DCE5"),
                     InlineCodeBackground = FindBrush(owner, "InlineCodeBackgroundBrush", "#ECF1F5"),
-                    InlineCodeForeground = FindBrush(owner, "InlineCodeForegroundBrush", "#005F5F")
+                    InlineCodeForeground = FindBrush(owner, "InlineCodeForegroundBrush", "#005F5F"),
+                    TableHeaderBackground = FindBrush(owner, "TableHeaderBackgroundBrush", "#EDF2F6"),
+                    TableStripeBackground = FindBrush(owner, "TableStripeBackgroundBrush", "#F8FAFC"),
+                    SyntaxColors = new CodeSyntaxHighlighter.SyntaxColors
+                    {
+                        Default = textPrimary,
+                        Keyword = FindBrush(owner, "SyntaxKeywordBrush", "#005CC5"),
+                        Type = FindBrush(owner, "SyntaxTypeBrush", "#007777"),
+                        String = FindBrush(owner, "SyntaxStringBrush", "#A31515"),
+                        Comment = FindBrush(owner, "SyntaxCommentBrush", "#5E7A62"),
+                        Number = FindBrush(owner, "SyntaxNumberBrush", "#B45309")
+                    }
                 };
             }
 

@@ -1,5 +1,8 @@
+using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace Agent.View.Views
 {
@@ -9,7 +12,21 @@ namespace Agent.View.Views
         {
             InitializeComponent();
             SizeChanged += OnSettingViewSizeChanged;
+            SectionNavList.SelectionChanged += OnSectionSelectionChanged;
             Loaded += (s, e) => ApplyResponsiveLayout(ActualWidth);
+        }
+
+        private void OnSectionSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded)
+                return;
+
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+            var slide = new DoubleAnimation(8.0, 0.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+
+            SectionContentArea.BeginAnimation(OpacityProperty, fade);
+            SectionContentTranslate.BeginAnimation(TranslateTransform.YProperty, slide);
         }
 
         private void OnSettingViewSizeChanged(object sender, SizeChangedEventArgs e)
@@ -88,6 +105,9 @@ namespace Agent.View.Views
                 Grid.SetColumn(ProviderFormPanel, 1);
                 Grid.SetColumnSpan(ProviderFormPanel, 1);
             }
+
+            // 3. 通用设置 UI 风格卡片：标准/宽屏 3 列（3+2），窄屏 (<700) 自动切为 2 列（2+2+1）
+            UiStyleGrid.Columns = width < 700 ? 2 : 3;
         }
     }
 }

@@ -20,7 +20,9 @@ namespace Agent.Core.Agent
         private readonly ToolRegistry _tools;
         private readonly IToolApprovalService _toolApprovalService;
 
-        public int MaxSteps { get; set; } = 10;
+        public int MaxSteps { get; set; } = 50;
+        public int MaxContextMessages { get; set; } = 60;
+        public int MaxContextChars { get; set; } = 60000;
 
         public AgentRunner(ILlmClient llm, ToolRegistry tools, IToolApprovalService toolApprovalService = null)
         {
@@ -46,11 +48,11 @@ namespace Agent.Core.Agent
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // 1. 组装本轮请求：系统提示词 + 当前全部历史 + 工具说明书
+                // 1. 组装本轮请求：系统提示词 + 裁剪后的上下文窗口 + 工具说明书
                 var request = new LlmRequest
                 {
                     SystemPrompt = session.SystemPrompt,
-                    Messages = session.Messages.ToList(),
+                    Messages = BuildContextWindow(session.Messages),
                     Tools = toolDefinitions
                 };
 
@@ -136,10 +138,91 @@ namespace Agent.Core.Agent
                 session.Messages.AddRange(toolResultMessages);
             }
 
-            // 防止模型死循环调用工具，达到上限后礼貌终止
-            var limitNote = $"\n[已达到最大工具调用步数（{MaxSteps} 步），自动停止执行]";
-            progress?.Report(AgentEvent.FromText(limitNote));
-            session.Messages.Add(AgentMessage.Assistant(limitNote));
+            // 防止模型死循环调用工具：达到上限后禁用工具再做一次收尾总结
+            await RunFinalSummaryAsync(options, session, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        private async Task RunFinalSummaryAsync(
+            LlmOptions options,
+            ChatSession session,
+            IProgress<AgentEvent> progress,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var summaryPrompt = (session.SystemPrompt ?? string.Empty) +
+                "\n[系统提示：已达到本轮最大工具调用步数上限，请勿再调用工具，直接基于已有工具结果向用户汇报已完成的工作与当前进度。]";
+
+            var summaryRequest = new LlmRequest
+            {
+                SystemPrompt = summaryPrompt,
+                Messages = BuildContextWindow(session.Messages),
+                Tools = new List<ToolDefinition>()
+            };
+
+            var summaryBuilder = new StringBuilder();
+            var summaryCollector = new SyncProgress<LlmStreamEvent>(ev =>
+            {
+                if (ev.Type == LlmStreamEventType.ReasoningDelta && !string.IsNullOrEmpty(ev.ReasoningDelta))
+                {
+                    progress?.Report(AgentEvent.FromReasoning(ev.ReasoningDelta));
+                }
+                else if (ev.Type == LlmStreamEventType.TextDelta && !string.IsNullOrEmpty(ev.TextDelta))
+                {
+                    summaryBuilder.Append(ev.TextDelta);
+                    progress?.Report(AgentEvent.FromText(ev.TextDelta));
+                }
+            });
+
+            await _llm.StreamChatAsync(options, summaryRequest, summaryCollector, cancellationToken)
+                .ConfigureAwait(false);
+
+            var summaryText = summaryBuilder.ToString();
+            if (!string.IsNullOrWhiteSpace(summaryText))
+            {
+                session.Messages.Add(AgentMessage.Assistant(summaryText));
+            }
+            else
+            {
+                var limitNote = $"\n[已达到最大工具调用步数（{MaxSteps} 步），自动停止执行]";
+                progress?.Report(AgentEvent.FromText(limitNote));
+                session.Messages.Add(AgentMessage.Assistant(limitNote));
+            }
+        }
+
+        private List<AgentMessage> BuildContextWindow(IReadOnlyList<AgentMessage> allMessages)
+        {
+            if (allMessages == null || allMessages.Count == 0)
+                return new List<AgentMessage>();
+
+            var selected = new List<AgentMessage>();
+            var totalChars = 0;
+
+            for (var i = allMessages.Count - 1; i >= 0; i--)
+            {
+                var msg = allMessages[i];
+                var msgChars = msg.Content?.Length ?? 0;
+
+                if (selected.Count > 0 &&
+                    (selected.Count >= MaxContextMessages || totalChars + msgChars > MaxContextChars))
+                {
+                    break;
+                }
+
+                selected.Add(msg);
+                totalChars += msgChars;
+            }
+
+            selected.Reverse();
+
+            // 协议保护：裁剪后的窗口不能以孤立的 Tool 消息开头，否则模型接口会报 400
+            while (selected.Count > 1 && selected[0].Role == AgentRole.Tool)
+            {
+                selected.RemoveAt(0);
+            }
+
+            return selected;
         }
 
         private sealed class ToolCallBuilder

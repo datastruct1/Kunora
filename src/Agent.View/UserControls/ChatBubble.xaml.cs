@@ -1,4 +1,5 @@
 ﻿using Agent.View.Controls;
+using Agent.View.Services;
 using Agent.View.ViewModels;
 using System;
 using System.ComponentModel;
@@ -35,15 +36,22 @@ namespace Agent.View.UserControls
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
+            AppearanceTheme.ThemeChanged += OnThemeChanged;
             AttachViewModel(DataContext as ChatMessageViewModel);
             RenderMarkdownNow();
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
+            AppearanceTheme.ThemeChanged -= OnThemeChanged;
             _renderTimer.Stop();
             _pendingRender = false;
             AttachViewModel(null);
+        }
+
+        private void OnThemeChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(RenderMarkdownNow));
         }
 
         private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)

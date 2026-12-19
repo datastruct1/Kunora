@@ -64,7 +64,7 @@ namespace Agent.Core.Tools
             var psi = new ProcessStartInfo
             {
                 FileName = "cmd.exe",
-                Arguments = "/c " + command,
+                Arguments = "/d /s /c \"chcp 65001 >nul & " + command + "\"",
                 WorkingDirectory = workingDir,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,

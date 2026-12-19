@@ -4,6 +4,7 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace Agent.View.Views
@@ -15,6 +16,9 @@ namespace Agent.View.Views
     {
         private bool _autoScrollToBottom = true;
         private MainViewModel _attachedVm;
+        private Point _settingsAnchorOrigin = new Point(0.92, 0.0);
+        private double _settingsAnchorOffsetY = -18.0;
+        private int _transitionGeneration;
 
         public MainView()
         {
@@ -84,52 +88,111 @@ namespace Agent.View.Views
             AnimatePageTransition(_attachedVm.IsSettingsOpen);
         }
 
+        private void CaptureSettingsAnchor()
+        {
+            if (OpenSettingsButton == null ||
+                PageHostGrid == null ||
+                !OpenSettingsButton.IsVisible ||
+                PageHostGrid.ActualWidth <= 0 ||
+                PageHostGrid.ActualHeight <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                var buttonCenter = OpenSettingsButton.TransformToAncestor(this)
+                    .Transform(new Point(OpenSettingsButton.ActualWidth * 0.5, OpenSettingsButton.ActualHeight * 0.5));
+                var hostTopLeft = PageHostGrid.TransformToAncestor(this)
+                    .Transform(new Point(0, 0));
+
+                var relativeX = buttonCenter.X - hostTopLeft.X;
+                var relativeY = buttonCenter.Y - hostTopLeft.Y;
+                var ox = relativeX / PageHostGrid.ActualWidth;
+                if (ox < 0.06) ox = 0.06;
+                if (ox > 0.94) ox = 0.94;
+
+                _settingsAnchorOrigin = new Point(ox, 0.0);
+                _settingsAnchorOffsetY = Math.Max(-48.0, Math.Min(0.0, relativeY));
+            }
+            catch (InvalidOperationException)
+            {
+                // 控件尚未完成视觉树挂载时沿用上次缓存的锚点
+            }
+        }
+
         private void AnimatePageTransition(bool showSettings)
         {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var generation = ++_transitionGeneration;
 
             if (showSettings)
             {
+                CaptureSettingsAnchor();
+
+                var expandEase = new QuarticEase { EasingMode = EasingMode.EaseOut };
+                var openDuration = TimeSpan.FromMilliseconds(320);
+
+                SettingsPage.RenderTransformOrigin = _settingsAnchorOrigin;
+                ChatPage.RenderTransformOrigin = new Point(_settingsAnchorOrigin.X, 0.25);
+
                 SettingsPage.Visibility = Visibility.Visible;
                 SettingsPage.IsHitTestVisible = true;
                 ChatPage.IsHitTestVisible = false;
 
-                var chatSlideOut = new DoubleAnimation(0, -28, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
-                var chatFadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+                var chatScaleDown = new DoubleAnimation(1.0, 0.955, TimeSpan.FromMilliseconds(260)) { EasingFunction = expandEase };
+                var chatFadeOut = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = expandEase };
                 chatFadeOut.Completed += (s, e) =>
                 {
-                    if (_attachedVm != null && _attachedVm.IsSettingsOpen)
+                    if (generation == _transitionGeneration && _attachedVm != null && _attachedVm.IsSettingsOpen)
                         ChatPage.Visibility = Visibility.Collapsed;
                 };
 
-                var settingsSlideIn = new DoubleAnimation(36, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
-                var settingsFadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(210)) { EasingFunction = ease };
+                var settingsScaleX = new DoubleAnimation(0.08, 1.0, openDuration) { EasingFunction = expandEase };
+                var settingsScaleY = new DoubleAnimation(0.08, 1.0, openDuration) { EasingFunction = expandEase };
+                var settingsOffsetY = new DoubleAnimation(_settingsAnchorOffsetY, 0.0, openDuration) { EasingFunction = expandEase };
+                var settingsFadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(240)) { EasingFunction = expandEase };
 
-                ChatPageTransform.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, chatSlideOut);
+                ChatPageScale.BeginAnimation(ScaleTransform.ScaleXProperty, chatScaleDown);
+                ChatPageScale.BeginAnimation(ScaleTransform.ScaleYProperty, chatScaleDown);
                 ChatPage.BeginAnimation(OpacityProperty, chatFadeOut);
-                SettingsPageTransform.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, settingsSlideIn);
+
+                SettingsPageScale.BeginAnimation(ScaleTransform.ScaleXProperty, settingsScaleX);
+                SettingsPageScale.BeginAnimation(ScaleTransform.ScaleYProperty, settingsScaleY);
+                SettingsPageTranslate.BeginAnimation(TranslateTransform.YProperty, settingsOffsetY);
                 SettingsPage.BeginAnimation(OpacityProperty, settingsFadeIn);
             }
             else
             {
+                var collapseEase = new CubicEase { EasingMode = EasingMode.EaseInOut };
+                var closeDuration = TimeSpan.FromMilliseconds(270);
+
+                SettingsPage.RenderTransformOrigin = _settingsAnchorOrigin;
+                ChatPage.RenderTransformOrigin = new Point(_settingsAnchorOrigin.X, 0.25);
+
                 ChatPage.Visibility = Visibility.Visible;
                 ChatPage.IsHitTestVisible = true;
                 SettingsPage.IsHitTestVisible = false;
 
-                var settingsSlideOut = new DoubleAnimation(0, 36, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease };
-                var settingsFadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+                var settingsScaleX = new DoubleAnimation(SettingsPageScale.ScaleX, 0.08, closeDuration) { EasingFunction = collapseEase };
+                var settingsScaleY = new DoubleAnimation(SettingsPageScale.ScaleY, 0.08, closeDuration) { EasingFunction = collapseEase };
+                var settingsOffsetY = new DoubleAnimation(SettingsPageTranslate.Y, _settingsAnchorOffsetY, closeDuration) { EasingFunction = collapseEase };
+                var settingsFadeOut = new DoubleAnimation(SettingsPage.Opacity, 0.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = collapseEase };
                 settingsFadeOut.Completed += (s, e) =>
                 {
-                    if (_attachedVm == null || !_attachedVm.IsSettingsOpen)
+                    if (generation == _transitionGeneration && (_attachedVm == null || !_attachedVm.IsSettingsOpen))
                         SettingsPage.Visibility = Visibility.Collapsed;
                 };
 
-                var chatSlideIn = new DoubleAnimation(-28, 0, TimeSpan.FromMilliseconds(210)) { EasingFunction = ease };
-                var chatFadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+                var chatScaleUp = new DoubleAnimation(ChatPageScale.ScaleX, 1.0, TimeSpan.FromMilliseconds(280)) { EasingFunction = collapseEase };
+                var chatFadeIn = new DoubleAnimation(ChatPage.Opacity, 1.0, TimeSpan.FromMilliseconds(240)) { EasingFunction = collapseEase };
 
-                SettingsPageTransform.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, settingsSlideOut);
+                SettingsPageScale.BeginAnimation(ScaleTransform.ScaleXProperty, settingsScaleX);
+                SettingsPageScale.BeginAnimation(ScaleTransform.ScaleYProperty, settingsScaleY);
+                SettingsPageTranslate.BeginAnimation(TranslateTransform.YProperty, settingsOffsetY);
                 SettingsPage.BeginAnimation(OpacityProperty, settingsFadeOut);
-                ChatPageTransform.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, chatSlideIn);
+
+                ChatPageScale.BeginAnimation(ScaleTransform.ScaleXProperty, chatScaleUp);
+                ChatPageScale.BeginAnimation(ScaleTransform.ScaleYProperty, chatScaleUp);
                 ChatPage.BeginAnimation(OpacityProperty, chatFadeIn);
             }
         }

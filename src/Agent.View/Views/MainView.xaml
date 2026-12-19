@@ -35,10 +35,40 @@
                     </Style>
                 </StackPanel.Style>
 
+                <ComboBox
+                    Style="{StaticResource DesktopComboBox}"
+                    Width="170"
+                    Height="26"
+                    MinHeight="26"
+                    FontSize="{DynamicResource FontSizeCaption}"
+                    ItemsSource="{Binding Sessions}"
+                    SelectedItem="{Binding SelectedSession, Mode=TwoWay}"
+                    DisplayMemberPath="Title"
+                    ToolTip="切换历史会话"
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center"/>
+
                 <Button
                     Style="{StaticResource GhostButton}"
                     Command="{Binding ClearMessagesCommand}"
-                    ToolTip="清空当前会话记录">
+                    ToolTip="新建空白会话">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path
+                            Data="M 6,1.5 L 6,10.5 M 1.5,6 L 10.5,6"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.25"
+                            Width="12"
+                            Height="12"
+                            Margin="0,0,5,0"
+                            VerticalAlignment="Center"/>
+                        <TextBlock Text="新对话" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <Button
+                    Style="{StaticResource GhostButton}"
+                    Command="{Binding DeleteSessionCommand}"
+                    ToolTip="删除当前会话">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Path
                             Data="M 1.5,3 L 10.5,3 M 4,3 L 4,1.5 L 8,1.5 L 8,3 M 2.5,3 L 3,10.5 L 9,10.5 L 9.5,3"
@@ -46,9 +76,9 @@
                             StrokeThickness="1.15"
                             Width="12"
                             Height="12"
-                            Margin="0,0,6,0"
+                            Margin="0,0,5,0"
                             VerticalAlignment="Center"/>
-                        <TextBlock Text="清空对话" VerticalAlignment="Center"/>
+                        <TextBlock Text="删除" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 
@@ -59,6 +89,7 @@
                     Margin="4,0"/>
 
                 <Button
+                    x:Name="OpenSettingsButton"
                     Style="{StaticResource GhostButton}"
                     Command="{Binding OpenSettingCommand}"
                     ToolTip="打开应用设置">
@@ -180,12 +211,15 @@
         </Grid>
     </controls:PortalWindow.StatusBarContent>
 
-    <!-- 满铺工作台主体：支持对话页与内嵌设置页横向翻页切换 -->
-    <Grid Background="{DynamicResource SurfacePrimaryBrush}" ClipToBounds="True">
+    <!-- 满铺工作台主体：支持对话页与内嵌设置页“一镜到底，从哪来回哪去”锚点缩放转场 -->
+    <Grid x:Name="PageHostGrid" Background="Transparent" ClipToBounds="True">
         <!-- 页面 1：对话工作台 -->
-        <Grid x:Name="ChatPage" Background="{DynamicResource SurfacePrimaryBrush}">
+        <Grid x:Name="ChatPage" Background="{DynamicResource ChatCanvasBrush}" RenderTransformOrigin="0.92,0.25">
             <Grid.RenderTransform>
-                <TranslateTransform x:Name="ChatPageTransform" X="0"/>
+                <TransformGroup>
+                    <ScaleTransform x:Name="ChatPageScale" ScaleX="1" ScaleY="1"/>
+                    <TranslateTransform x:Name="ChatPageTranslate" X="0" Y="0"/>
+                </TransformGroup>
             </Grid.RenderTransform>
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
@@ -295,19 +329,20 @@
             </StackPanel>
         </Grid>
 
-        <!-- 底部停靠输入区（1px 上分割线） -->
+        <!-- 底部输入区：默认停靠条 / Material 3 & Glass 悬浮输入舱 -->
         <Border
             Grid.Row="1"
-            Background="{DynamicResource SurfaceSecondaryBrush}"
+            Background="{DynamicResource ComposerDockBackgroundBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}"
-            BorderThickness="0,1,0,0"
+            BorderThickness="{DynamicResource ComposerDockBorderThickness}"
             Padding="16,12">
             <Border
                 MaxWidth="920"
                 Background="{DynamicResource SurfacePrimaryBrush}"
                 BorderThickness="1"
-                CornerRadius="{DynamicResource RadiusSm}"
-                Padding="10,8,8,8">
+                CornerRadius="{DynamicResource ComposerCornerRadius}"
+                Effect="{DynamicResource CardElevationEffect}"
+                Padding="14,10,10,10">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}"/>
@@ -510,14 +545,18 @@
         </Border>
         </Grid>
 
-        <!-- 页面 2：内嵌设置页 -->
+        <!-- 页面 2：内嵌设置页（从右上角「设置」按钮位置展开，返回时原路缩回） -->
         <Grid
             x:Name="SettingsPage"
             Visibility="Collapsed"
             Opacity="0"
-            IsHitTestVisible="False">
+            IsHitTestVisible="False"
+            RenderTransformOrigin="0.92,0.0">
             <Grid.RenderTransform>
-                <TranslateTransform x:Name="SettingsPageTransform" X="36"/>
+                <TransformGroup>
+                    <ScaleTransform x:Name="SettingsPageScale" ScaleX="0.08" ScaleY="0.08"/>
+                    <TranslateTransform x:Name="SettingsPageTranslate" X="0" Y="-18"/>
+                </TransformGroup>
             </Grid.RenderTransform>
             <views:SettingView DataContext="{Binding SettingViewModel}"/>
         </Grid>

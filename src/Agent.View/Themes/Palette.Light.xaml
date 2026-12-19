@@ -65,6 +65,17 @@
     <Color x:Key="InlineCodeBackgroundColor">#ECF1F5</Color>
     <Color x:Key="InlineCodeForegroundColor">#005F5F</Color>
 
+    <!-- 语法高亮配色 -->
+    <Color x:Key="SyntaxKeywordColor">#005CC5</Color>
+    <Color x:Key="SyntaxTypeColor">#007777</Color>
+    <Color x:Key="SyntaxStringColor">#A31515</Color>
+    <Color x:Key="SyntaxCommentColor">#5E7A62</Color>
+    <Color x:Key="SyntaxNumberColor">#B45309</Color>
+
+    <!-- Markdown 表格配色 -->
+    <Color x:Key="TableHeaderBackgroundColor">#EDF2F6</Color>
+    <Color x:Key="TableStripeBackgroundColor">#F8FAFC</Color>
+
     <!-- ======================= 对应画刷（供控件绑定） ======================= -->
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}"/>
     <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource AccentHoverColor}"/>
@@ -112,5 +123,25 @@
     <SolidColorBrush x:Key="CodeBlockBorderBrush" Color="{StaticResource CodeBlockBorderColor}"/>
     <SolidColorBrush x:Key="InlineCodeBackgroundBrush" Color="{StaticResource InlineCodeBackgroundColor}"/>
     <SolidColorBrush x:Key="InlineCodeForegroundBrush" Color="{StaticResource InlineCodeForegroundColor}"/>
+
+    <SolidColorBrush x:Key="SyntaxKeywordBrush" Color="{StaticResource SyntaxKeywordColor}"/>
+    <SolidColorBrush x:Key="SyntaxTypeBrush" Color="{StaticResource SyntaxTypeColor}"/>
+    <SolidColorBrush x:Key="SyntaxStringBrush" Color="{StaticResource SyntaxStringColor}"/>
+    <SolidColorBrush x:Key="SyntaxCommentBrush" Color="{StaticResource SyntaxCommentColor}"/>
+    <SolidColorBrush x:Key="SyntaxNumberBrush" Color="{StaticResource SyntaxNumberColor}"/>
+
+    <SolidColorBrush x:Key="TableHeaderBackgroundBrush" Color="{StaticResource TableHeaderBackgroundColor}"/>
+    <SolidColorBrush x:Key="TableStripeBackgroundBrush" Color="{StaticResource TableStripeBackgroundColor}"/>
+
+    <!-- 结构性风格画刷（由 AppearanceTheme 动态覆盖） -->
+    <SolidColorBrush x:Key="ChatCanvasBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ComposerDockBackgroundBrush" Color="#F5F7F9"/>
+    <SolidColorBrush x:Key="SecondaryButtonBackgroundBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="SecondaryButtonHoverBrush" Color="#F5F7F9"/>
+    <SolidColorBrush x:Key="SecondaryButtonPressedBrush" Color="#D9E1E8"/>
+    <SolidColorBrush x:Key="SecondaryButtonForegroundBrush" Color="#1B222A"/>
+    <SolidColorBrush x:Key="SecondaryButtonBorderBrush" Color="#C3CCD6"/>
+    <SolidColorBrush x:Key="AssistantBubbleBorderBrush" Color="#008787"/>
+    <DropShadowEffect x:Key="CardElevationEffect" Color="#000000" Opacity="0" BlurRadius="0" ShadowDepth="0"/>
 
 </ResourceDictionary>
