@@ -13,6 +13,11 @@ namespace Agent.Core.Agent
         public double AutoCompactRatio { get; set; } = 0.75;    // 达到 75% 时触发自动压缩（任务 2 使用）
         public int KeepRecentMessages { get; set; } = 10;       // 压缩时至少保留最近 N 条（任务 2 使用）
 
+        private int GetStartIndex(ChatSession session)
+        {
+            return session.SummarizedMessageCount = Math.Clamp(0, session.Messages.Count);
+        }
+
         public int EstimateTokens(string text)
         {
             var sum = 0.0;
@@ -52,24 +57,28 @@ namespace Agent.Core.Agent
         public int EstimateSessionTokens(ChatSession session)
         {
             if (session is null) return 0;
-            var total = EstimateTokens(session.SystemPrompt);
-            foreach (var msg in session.Messages)
+            var startIndex = GetStartIndex(session);
+            var total = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
+            for (int i = startIndex; i < session.Messages.Count; i++)
             {
-                if (msg != null)
+                var message = session.Messages;
+                if (message[i] != null)
                 {
-                    total += EstimateMessageTokens(msg);
+                    total += EstimateMessageTokens(message[i]);
                 }
             }
+
             return total;
         }
 
         public List<AgentMessage> BuildRequestMessage(ChatSession session)
         {
             if (session?.Messages == null || session.Messages.Count == 0) return null;
+            var startIndex = GetStartIndex(session);
             var selected = new List<AgentMessage>();
             var inputBudget = Math.Max(1000, MaxContextTokens - ReserveOutputTokens);
-            var usedTokens = EstimateTokens(session.SystemPrompt);
-            for (int i = session.Messages.Count - 1; i >= 0; i--)
+            var usedTokens = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
+            for (int i = session.Messages.Count - 1; i >= startIndex; i--)
             {
                 var msg = session.Messages[i];
                 var msgTokens = EstimateMessageTokens(msg);
@@ -78,7 +87,7 @@ namespace Agent.Core.Agent
                     break;
                 }
                 selected.Add(msg);
-                usedTokens += MaxContextTokens;
+                usedTokens += msgTokens;
             }
             selected.Reverse();
             while (selected.Count > 1 && selected[0].Role == AgentRole.Tool)
@@ -86,6 +95,11 @@ namespace Agent.Core.Agent
                 selected.RemoveAt(0);
             }
             return selected;
+        }
+        public string BuildEffectiveSystemPrompt(ChatSession session)
+        {
+            if (string.IsNullOrWhiteSpace(session.Summary)) return session.SystemPrompt;
+            return (session.SystemPrompt ?? string.Empty) + "\n[早期对话摘要（系统自动压缩，供继续参考）：]\n" + session.Summary;
         }
     }
 

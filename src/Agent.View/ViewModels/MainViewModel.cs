@@ -785,34 +785,6 @@ namespace Agent.View.ViewModels
 
         private void RefreshContextUsage()
         {
-            if (_currentSession == null)
-            {
-                ContextUsageText = "0 / 128k";
-                ContextUsagePercent = 0;
-                return;
-            }
-
-            var totalChars = string.IsNullOrEmpty(_currentSession.SystemPrompt)
-                ? 0
-                : _currentSession.SystemPrompt.Length;
-
-            foreach (var msg in _currentSession.Messages)
-            {
-                if (!string.IsNullOrEmpty(msg.Content))
-                    totalChars += msg.Content.Length;
-
-                if (msg.ToolCalls != null)
-                {
-                    foreach (var tc in msg.ToolCalls)
-                    {
-                        if (!string.IsNullOrEmpty(tc.Name))
-                            totalChars += tc.Name.Length;
-                        if (!string.IsNullOrEmpty(tc.ArgumentsJson))
-                            totalChars += tc.ArgumentsJson.Length;
-                    }
-                }
-            }
-
             var maxTokens = Math.Max(1, _agentRunner.ContextManager.MaxContextTokens);
             var maxLabel = maxTokens >= 1000 ? $"{maxTokens / 1000}k" : maxTokens.ToString();
 

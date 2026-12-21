@@ -18,6 +18,15 @@ namespace Agent.Core.Models
         public string SystemPrompt { get; set; } = DefaultSystemPrompt;
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
+        /// <summary>早期对话压缩后生成的结构化摘要。</summary>
+        public string Summary { get; set; } = string.Empty;
+        /// <summary>已经被纳入 Summary 的历史消息条数（游标位置）。</summary>
+        public int SummarizedMessageCount { get; set; }
+
         public List<AgentMessage> Messages { get; set; } = new List<AgentMessage>();
+
+
+
+      
     }
 }
