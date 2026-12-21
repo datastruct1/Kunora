@@ -21,9 +21,7 @@ namespace Agent.Core.Agent
         private readonly IToolApprovalService _toolApprovalService;
 
         public int MaxSteps { get; set; } = 50;
-        public int MaxContextMessages { get; set; } = 60;
-        public int MaxContextChars { get; set; } = 60000;
-
+        public ContextManager ContextManager { get; } = new ContextManager();
         public AgentRunner(ILlmClient llm, ToolRegistry tools, IToolApprovalService toolApprovalService = null)
         {
             _llm = llm ?? throw new ArgumentNullException(nameof(llm));
@@ -52,7 +50,7 @@ namespace Agent.Core.Agent
                 var request = new LlmRequest
                 {
                     SystemPrompt = session.SystemPrompt,
-                    Messages = BuildContextWindow(session.Messages),
+                    Messages = ContextManager.BuildRequestMessage(session),
                     Tools = toolDefinitions
                 };
 
@@ -157,7 +155,7 @@ namespace Agent.Core.Agent
             var summaryRequest = new LlmRequest
             {
                 SystemPrompt = summaryPrompt,
-                Messages = BuildContextWindow(session.Messages),
+                Messages = ContextManager.BuildRequestMessage(session),
                 Tools = new List<ToolDefinition>()
             };
 
@@ -189,40 +187,6 @@ namespace Agent.Core.Agent
                 progress?.Report(AgentEvent.FromText(limitNote));
                 session.Messages.Add(AgentMessage.Assistant(limitNote));
             }
-        }
-
-        private List<AgentMessage> BuildContextWindow(IReadOnlyList<AgentMessage> allMessages)
-        {
-            if (allMessages == null || allMessages.Count == 0)
-                return new List<AgentMessage>();
-
-            var selected = new List<AgentMessage>();
-            var totalChars = 0;
-
-            for (var i = allMessages.Count - 1; i >= 0; i--)
-            {
-                var msg = allMessages[i];
-                var msgChars = msg.Content?.Length ?? 0;
-
-                if (selected.Count > 0 &&
-                    (selected.Count >= MaxContextMessages || totalChars + msgChars > MaxContextChars))
-                {
-                    break;
-                }
-
-                selected.Add(msg);
-                totalChars += msgChars;
-            }
-
-            selected.Reverse();
-
-            // 协议保护：裁剪后的窗口不能以孤立的 Tool 消息开头，否则模型接口会报 400
-            while (selected.Count > 1 && selected[0].Role == AgentRole.Tool)
-            {
-                selected.RemoveAt(0);
-            }
-
-            return selected;
         }
 
         private sealed class ToolCallBuilder

@@ -813,12 +813,21 @@ namespace Agent.View.ViewModels
                 }
             }
 
-            var estimatedTokens = totalChars / 2;
-            const double maxContextTokens = 128000.0;
+            var maxTokens = Math.Max(1, _agentRunner.ContextManager.MaxContextTokens);
+            var maxLabel = maxTokens >= 1000 ? $"{maxTokens / 1000}k" : maxTokens.ToString();
+
+            if (_currentSession == null)
+            {
+                ContextUsageText = $"0 / {maxLabel}";
+                ContextUsagePercent = 0;
+                return;
+            }
+
+            var estimatedTokens = _agentRunner.ContextManager.EstimateSessionTokens(_currentSession);
             ContextUsageText = estimatedTokens >= 1000
-                ? $"{estimatedTokens / 1000.0:0.0}k / 128k"
-                : $"{estimatedTokens} / 128k";
-            ContextUsagePercent = Math.Min(100.0, estimatedTokens * 100.0 / maxContextTokens);
+                ? $"{estimatedTokens / 1000.0:0.0}k / {maxLabel}"
+                : $"{estimatedTokens} / {maxLabel}";
+            ContextUsagePercent = Math.Min(100.0, estimatedTokens * 100.0 / maxTokens);
         }
 
         #endregion

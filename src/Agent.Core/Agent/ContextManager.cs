@@ -49,7 +49,7 @@ namespace Agent.Core.Agent
             return tokens;
         }
 
-        public int EstimateChatSession(ChatSession session)
+        public int EstimateSessionTokens(ChatSession session)
         {
             if (session is null) return 0;
             var total = EstimateTokens(session.SystemPrompt);
