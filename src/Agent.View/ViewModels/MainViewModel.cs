@@ -7,12 +7,140 @@ using Agent.View.Services;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
 namespace Agent.View.ViewModels
 {
+    public class SessionItemViewModel : OnProperty
+    {
+        private readonly Action<SessionItemViewModel> _onRenameCommitted;
+        private readonly Action<SessionItemViewModel> _onDeleteRequested;
+        private readonly Func<bool> _canModify;
+
+        public SessionItemViewModel(
+            ChatSession model,
+            Action<SessionItemViewModel> onRenameCommitted,
+            Action<SessionItemViewModel> onDeleteRequested,
+            Func<bool> canModify)
+        {
+            Model = model ?? throw new ArgumentNullException(nameof(model));
+            _onRenameCommitted = onRenameCommitted;
+            _onDeleteRequested = onDeleteRequested;
+            _canModify = canModify;
+
+            StartRenameCommand = new RelayCommand(StartRename, CanModify);
+            CommitRenameCommand = new RelayCommand(CommitRename);
+            CancelRenameCommand = new RelayCommand(CancelRename);
+            DeleteCommand = new RelayCommand(RequestDelete, CanModify);
+        }
+
+        public ChatSession Model { get; }
+
+        public string Title
+        {
+            get => string.IsNullOrWhiteSpace(Model.Title) ? "新对话" : Model.Title;
+            set
+            {
+                var next = string.IsNullOrWhiteSpace(value) ? "新对话" : value.Trim();
+                if (Model.Title == next)
+                    return;
+                Model.Title = next;
+                OnPropertyChanged(nameof(Title));
+            }
+        }
+
+        public string UpdatedAtText
+        {
+            get
+            {
+                var dt = Model.UpdatedAt;
+                return dt.Date == DateTime.Today
+                    ? dt.ToString("HH:mm")
+                    : dt.ToString("MM-dd HH:mm");
+            }
+        }
+
+        private bool _isEditing;
+        public bool IsEditing
+        {
+            get => _isEditing;
+            set => SetProperty(ref _isEditing, value, nameof(IsEditing));
+        }
+
+        private bool _isRunning;
+        public bool IsRunning
+        {
+            get => _isRunning;
+            set => SetProperty(ref _isRunning, value, nameof(IsRunning));
+        }
+
+        private string _editingTitle = string.Empty;
+        public string EditingTitle
+        {
+            get => _editingTitle;
+            set => SetProperty(ref _editingTitle, value, nameof(EditingTitle));
+        }
+
+        public ICommand StartRenameCommand { get; }
+        public ICommand CommitRenameCommand { get; }
+        public ICommand CancelRenameCommand { get; }
+        public ICommand DeleteCommand { get; }
+
+        public void RefreshMetadata()
+        {
+            OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(UpdatedAtText));
+        }
+
+        private bool CanModify()
+        {
+            return _canModify == null || _canModify();
+        }
+
+        private void StartRename()
+        {
+            if (!CanModify())
+                return;
+            EditingTitle = Title;
+            IsEditing = true;
+        }
+
+        private void CommitRename()
+        {
+            if (!IsEditing)
+                return;
+
+            var trimmed = EditingTitle?.Trim();
+            IsEditing = false;
+
+            if (string.IsNullOrWhiteSpace(trimmed))
+                return;
+
+            if (!string.Equals(Model.Title, trimmed, StringComparison.Ordinal))
+            {
+                Model.Title = trimmed;
+                _onRenameCommitted?.Invoke(this);
+            }
+            RefreshMetadata();
+        }
+
+        private void CancelRename()
+        {
+            IsEditing = false;
+            EditingTitle = Title;
+        }
+
+        private void RequestDelete()
+        {
+            if (!CanModify())
+                return;
+            _onDeleteRequested?.Invoke(this);
+        }
+    }
+
     public class MainViewModel : ViewModelBase
     {
         private readonly IViewService _view;
@@ -64,6 +192,7 @@ namespace Agent.View.ViewModels
                 StartNewSession, () => !IsSending);
             DeleteSessionCommand = new RelayCommand(
                 DeleteCurrentSession, () => !IsSending && _currentSession != null);
+            ToggleSidebarCommand = new RelayCommand(() => IsSidebarOpen = !IsSidebarOpen);
 
             LoadInitialSession();
         }
@@ -94,10 +223,10 @@ namespace Agent.View.ViewModels
 
         public ObservableCollection<ChatItemViewModel> ChatMessages { get; }
 
-        public ObservableCollection<ChatSession> Sessions { get; } = new ObservableCollection<ChatSession>();
+        public ObservableCollection<SessionItemViewModel> Sessions { get; } = new ObservableCollection<SessionItemViewModel>();
 
-        private ChatSession _selectedSession;
-        public ChatSession SelectedSession
+        private SessionItemViewModel _selectedSession;
+        public SessionItemViewModel SelectedSession
         {
             get => _selectedSession;
             set
@@ -110,6 +239,13 @@ namespace Agent.View.ViewModels
                     SwitchToSession(value);
                 }
             }
+        }
+
+        private bool _isSidebarOpen = true;
+        public bool IsSidebarOpen
+        {
+            get => _isSidebarOpen;
+            set => SetProperty(ref _isSidebarOpen, value, nameof(IsSidebarOpen));
         }
         public ObservableCollection<string> QuickModels { get; }
         public IReadOnlyList<string> ReasoningEffortOptions => SettingViewModel.ReasoningEffortOptions;
@@ -226,6 +362,7 @@ namespace Agent.View.ViewModels
         public ICommand CloseSettingCommand { get; }
         public ICommand ClearMessagesCommand { get; }
         public ICommand DeleteSessionCommand { get; }
+        public ICommand ToggleSidebarCommand { get; }
 
         private async Task SendMessageAsync()
         {
@@ -243,6 +380,9 @@ namespace Agent.View.ViewModels
 
             InputText = string.Empty;
             IsSending = true;
+            var runningItem = SelectedSession;
+            if (runningItem != null)
+                runningItem.IsRunning = true;
 
             // 1. 记录用户消息
             var userMessage = AgentMessage.User(userText);
@@ -253,6 +393,7 @@ namespace Agent.View.ViewModels
                 _currentSession.Title = userText.Length > 24
                     ? userText.Substring(0, 24) + "..."
                     : userText;
+                SelectedSession?.RefreshMetadata();
             }
 
             // 2. 展示用气泡按“思考过程 / 工具调用 / 回答”拆分为独立气泡（协议历史统一由 AgentRunner.RunAsync 维护）
@@ -365,6 +506,8 @@ namespace Agent.View.ViewModels
                 _sendCts.Dispose();
                 _sendCts = null;
                 IsSending = false;
+                if (runningItem != null)
+                    runningItem.IsRunning = false;
 
                 activeThinkingVm?.Finish();
 
@@ -375,6 +518,7 @@ namespace Agent.View.ViewModels
 
                 _sessionStore.Save(_currentSession);
                 PromoteCurrentSession();
+                SelectedSession?.RefreshMetadata();
                 RefreshContextUsage();
             }
         }
@@ -399,19 +543,36 @@ namespace Agent.View.ViewModels
         {
             if (IsSending) return;
 
-            var newSession = new ChatSession();
-            Sessions.Insert(0, newSession);
-            SwitchToSession(newSession);
+            var newItem = CreateSessionItem(new ChatSession());
+            Sessions.Insert(0, newItem);
+            SwitchToSession(newItem);
         }
 
         private void DeleteCurrentSession()
         {
-            if (IsSending || _currentSession == null)
+            DeleteSession(SelectedSession);
+        }
+
+        private void RenameSession(SessionItemViewModel item)
+        {
+            if (item == null)
                 return;
 
-            var toDelete = _currentSession;
-            _sessionStore.Delete(toDelete.Id);
-            Sessions.Remove(toDelete);
+            _sessionStore.Save(item.Model);
+            item.RefreshMetadata();
+        }
+
+        private void DeleteSession(SessionItemViewModel item)
+        {
+            if (IsSending || item == null)
+                return;
+
+            var wasActive = ReferenceEquals(_currentSession, item.Model);
+            _sessionStore.Delete(item.Model.Id);
+            Sessions.Remove(item);
+
+            if (!wasActive)
+                return;
 
             if (Sessions.Count > 0)
             {
@@ -419,10 +580,19 @@ namespace Agent.View.ViewModels
             }
             else
             {
-                var fresh = new ChatSession();
-                Sessions.Add(fresh);
-                SwitchToSession(fresh);
+                var freshItem = CreateSessionItem(new ChatSession());
+                Sessions.Add(freshItem);
+                SwitchToSession(freshItem);
             }
+        }
+
+        private SessionItemViewModel CreateSessionItem(ChatSession session)
+        {
+            return new SessionItemViewModel(
+                session,
+                RenameSession,
+                DeleteSession,
+                () => !IsSending);
         }
 
         #endregion
@@ -439,25 +609,28 @@ namespace Agent.View.ViewModels
             Sessions.Clear();
             foreach (var s in _sessionStore.ListAll())
             {
-                Sessions.Add(s);
+                Sessions.Add(CreateSessionItem(s));
             }
 
             if (Sessions.Count == 0)
             {
-                Sessions.Add(new ChatSession());
+                Sessions.Add(CreateSessionItem(new ChatSession()));
             }
 
             SwitchToSession(Sessions[0]);
         }
 
-        private void SwitchToSession(ChatSession session)
+        private void SwitchToSession(SessionItemViewModel item)
         {
+            if (item == null)
+                return;
+
             _isSwitchingSession = true;
             try
             {
-                _currentSession = session;
-                SelectedSession = session;
-                RenderSessionMessages(session);
+                _currentSession = item.Model;
+                SelectedSession = item;
+                RenderSessionMessages(item.Model);
                 RefreshContextUsage();
             }
             finally
@@ -471,20 +644,25 @@ namespace Agent.View.ViewModels
             if (_currentSession == null)
                 return;
 
-            var index = Sessions.IndexOf(_currentSession);
+            var item = Sessions.FirstOrDefault(s => ReferenceEquals(s.Model, _currentSession));
+            if (item == null)
+                return;
+
+            var index = Sessions.IndexOf(item);
             if (index > 0)
             {
                 _isSwitchingSession = true;
                 try
                 {
                     Sessions.Move(index, 0);
-                    SelectedSession = _currentSession;
+                    SelectedSession = item;
                 }
                 finally
                 {
                     _isSwitchingSession = false;
                 }
             }
+            item.RefreshMetadata();
         }
 
         private void RenderSessionMessages(ChatSession session)

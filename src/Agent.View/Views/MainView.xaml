@@ -35,50 +35,21 @@
                     </Style>
                 </StackPanel.Style>
 
-                <ComboBox
-                    Style="{StaticResource DesktopComboBox}"
-                    Width="170"
-                    Height="26"
-                    MinHeight="26"
-                    FontSize="{DynamicResource FontSizeCaption}"
-                    ItemsSource="{Binding Sessions}"
-                    SelectedItem="{Binding SelectedSession, Mode=TwoWay}"
-                    DisplayMemberPath="Title"
-                    ToolTip="切换历史会话"
-                    Margin="0,0,6,0"
-                    VerticalAlignment="Center"/>
-
                 <Button
                     Style="{StaticResource GhostButton}"
-                    Command="{Binding ClearMessagesCommand}"
-                    ToolTip="新建空白会话">
+                    Command="{Binding ToggleSidebarCommand}"
+                    ToolTip="展开 / 收起左侧对话列表">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Path
-                            Data="M 6,1.5 L 6,10.5 M 1.5,6 L 10.5,6"
-                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                            StrokeThickness="1.25"
-                            Width="12"
-                            Height="12"
-                            Margin="0,0,5,0"
-                            VerticalAlignment="Center"/>
-                        <TextBlock Text="新对话" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-
-                <Button
-                    Style="{StaticResource GhostButton}"
-                    Command="{Binding DeleteSessionCommand}"
-                    ToolTip="删除当前会话">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Path
-                            Data="M 1.5,3 L 10.5,3 M 4,3 L 4,1.5 L 8,1.5 L 8,3 M 2.5,3 L 3,10.5 L 9,10.5 L 9.5,3"
+                            Data="M 1.5,2.5 L 12.5,2.5 L 12.5,11.5 L 1.5,11.5 Z M 5,2.5 L 5,11.5"
                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                             StrokeThickness="1.15"
-                            Width="12"
-                            Height="12"
+                            StrokeLineJoin="Round"
+                            Width="14"
+                            Height="13"
                             Margin="0,0,5,0"
                             VerticalAlignment="Center"/>
-                        <TextBlock Text="删除" VerticalAlignment="Center"/>
+                        <TextBlock Text="对话列表" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 
@@ -86,7 +57,7 @@
                     Width="1"
                     Height="14"
                     Background="{DynamicResource BorderDefaultBrush}"
-                    Margin="4,0"/>
+                    Margin="6,0"/>
 
                 <Button
                     x:Name="OpenSettingsButton"
@@ -213,43 +184,404 @@
 
     <!-- 满铺工作台主体：支持对话页与内嵌设置页“一镜到底，从哪来回哪去”锚点缩放转场 -->
     <Grid x:Name="PageHostGrid" Background="Transparent" ClipToBounds="True">
-        <!-- 页面 1：对话工作台 -->
-        <Grid x:Name="ChatPage" Background="{DynamicResource ChatCanvasBrush}" RenderTransformOrigin="0.92,0.25">
+        <!-- 页面 1：对话工作台（常驻可折叠左侧历史栏 + 虚拟化右侧主对话区） -->
+        <Grid x:Name="ChatPage" Background="{DynamicResource ChatCanvasBrush}" RenderTransformOrigin="0.92,0.25" ClipToBounds="True">
             <Grid.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="ChatPageScale" ScaleX="1" ScaleY="1"/>
                     <TranslateTransform x:Name="ChatPageTranslate" X="0" Y="0"/>
                 </TransformGroup>
             </Grid.RenderTransform>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="232"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-        <!-- 主对话工作区 -->
+            <!-- 左侧常驻可折叠对话历史栏 -->
+            <Border
+                x:Name="SessionSidebar"
+                Grid.Column="0"
+                Background="{DynamicResource SurfaceSecondaryBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="0,0,1,0">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="SidebarTranslate" X="0"/>
+                </Border.RenderTransform>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 新建对话主按钮 + 侧边栏收起按钮 -->
+                    <Border
+                        Grid.Row="0"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="12,12,10,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button
+                                Grid.Column="0"
+                                Style="{StaticResource PrimaryButton}"
+                                Command="{Binding ClearMessagesCommand}"
+                                Height="32"
+                                HorizontalAlignment="Stretch"
+                                ToolTip="新建空白对话">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <Path
+                                        Data="M 6,1.5 L 6,10.5 M 1.5,6 L 10.5,6"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                        StrokeThickness="1.5"
+                                        StrokeStartLineCap="Round"
+                                        StrokeEndLineCap="Round"
+                                        Width="11"
+                                        Height="11"
+                                        Margin="0,0,6,0"
+                                        VerticalAlignment="Center"/>
+                                    <TextBlock Text="新建对话" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                Grid.Column="1"
+                                Style="{StaticResource GhostButton}"
+                                Command="{Binding ToggleSidebarCommand}"
+                                Width="30"
+                                Height="32"
+                                MinHeight="32"
+                                Padding="0"
+                                Margin="6,0,0,0"
+                                ToolTip="收起侧边栏">
+                                <Path
+                                    Data="M 9,2.5 L 4.5,6.5 L 9,10.5 M 2.5,2.5 L 2.5,10.5"
+                                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                    StrokeThickness="1.35"
+                                    StrokeStartLineCap="Round"
+                                    StrokeEndLineCap="Round"
+                                    StrokeLineJoin="Round"
+                                    Width="12"
+                                    Height="13"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- 分组标签 -->
+                    <TextBlock
+                        Grid.Row="1"
+                        Text="历史对话"
+                        FontSize="{DynamicResource FontSizeCaption}"
+                        FontWeight="SemiBold"
+                        Foreground="{DynamicResource TextMutedBrush}"
+                        Margin="14,10,12,6"/>
+
+                    <!-- 会话列表 -->
+                    <ListBox
+                        Grid.Row="2"
+                        ItemsSource="{Binding Sessions}"
+                        SelectedItem="{Binding SelectedSession, Mode=TwoWay}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="8,0,8,10"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        FocusVisualStyle="{x:Null}">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="10,8"/>
+                                <Setter Property="Margin" Value="0,0,0,4"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="ContextMenu">
+                                    <Setter.Value>
+                                        <ContextMenu>
+                                            <MenuItem Header="重命名" Command="{Binding StartRenameCommand}"/>
+                                            <MenuItem Header="删除" Command="{Binding DeleteCommand}" Foreground="{DynamicResource StatusDangerBrush}"/>
+                                        </ContextMenu>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border
+                                                x:Name="ItemChrome"
+                                                Background="Transparent"
+                                                BorderBrush="Transparent"
+                                                BorderThickness="1"
+                                                CornerRadius="{DynamicResource RadiusSm}"
+                                                Padding="{TemplateBinding Padding}">
+                                                <Grid>
+                                                    <Border
+                                                        x:Name="ActiveBar"
+                                                        Width="3"
+                                                        CornerRadius="1.5"
+                                                        Background="{DynamicResource AccentBrush}"
+                                                        HorizontalAlignment="Left"
+                                                        Margin="-10,-1,0,-1"
+                                                        Visibility="Collapsed"/>
+                                                    <ContentPresenter Margin="3,0,0,0"/>
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ItemChrome" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="ItemChrome" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                    <Setter TargetName="ItemChrome" Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                                                    <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <!-- 普通展示态：标题 + 时间 + 重命名/删除操作按钮 -->
+                                    <Grid>
+                                        <Grid.Style>
+                                            <Style TargetType="Grid">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Grid.Style>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Ellipse
+                                                    Width="6"
+                                                    Height="6"
+                                                    Fill="{DynamicResource StatusWarningBrush}"
+                                                    Margin="0,0,6,0"
+                                                    VerticalAlignment="Center"
+                                                    ToolTip="任务正在进行中">
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+                                                <TextBlock
+                                                    Text="{Binding Title}"
+                                                    FontSize="{DynamicResource FontSizeSmall}"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    ToolTip="{Binding Title}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="FontWeight" Value="Normal"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <TextBlock
+                                                Text="{Binding UpdatedAtText}"
+                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                FontSize="10"
+                                                Foreground="{DynamicResource TextMutedBrush}"
+                                                Margin="0,3,0,0"/>
+                                        </StackPanel>
+
+                                        <!-- 悬停或选中时显示：三个点二级菜单按钮 -->
+                                        <Button
+                                            Grid.Column="1"
+                                            Width="24"
+                                            Height="24"
+                                            MinHeight="24"
+                                            Padding="0"
+                                            Margin="4,0,0,0"
+                                            VerticalAlignment="Center"
+                                            Click="SessionMoreButton_Click"
+                                            ToolTip="更多操作">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                            <Button.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="重命名" Command="{Binding StartRenameCommand}"/>
+                                                    <MenuItem Header="删除" Command="{Binding DeleteCommand}" Foreground="{DynamicResource StatusDangerBrush}"/>
+                                                </ContextMenu>
+                                            </Button.ContextMenu>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                <Ellipse Width="3" Height="3" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="1,0"/>
+                                                <Ellipse Width="3" Height="3" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="1,0"/>
+                                                <Ellipse Width="3" Height="3" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="1,0"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
+                                    <!-- 行内重命名态 -->
+                                    <Grid>
+                                        <Grid.Style>
+                                            <Style TargetType="Grid">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Grid.Style>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBox
+                                            Grid.Column="0"
+                                            Style="{StaticResource DesktopTextBox}"
+                                            MinHeight="26"
+                                            Height="26"
+                                            Padding="6,2"
+                                            FontSize="{DynamicResource FontSizeSmall}"
+                                            Text="{Binding EditingTitle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            IsVisibleChanged="SessionRenameBox_IsVisibleChanged"
+                                            KeyDown="SessionRenameBox_KeyDown"
+                                            LostFocus="SessionRenameBox_LostFocus"/>
+
+                                        <Button
+                                            Grid.Column="1"
+                                            Style="{StaticResource GhostButton}"
+                                            Command="{Binding CommitRenameCommand}"
+                                            Width="24"
+                                            Height="24"
+                                            MinHeight="24"
+                                            Padding="0"
+                                            Margin="3,0,0,0"
+                                            Focusable="False"
+                                            ToolTip="确认重命名 (Enter)">
+                                            <Path
+                                                Data="M 1.5,6 L 4.5,9 L 10.5,2.5"
+                                                Stroke="{DynamicResource StatusSuccessBrush}"
+                                                StrokeThickness="1.5"
+                                                StrokeStartLineCap="Round"
+                                                StrokeEndLineCap="Round"
+                                                StrokeLineJoin="Round"
+                                                Width="11"
+                                                Height="11"/>
+                                        </Button>
+
+                                        <Button
+                                            Grid.Column="2"
+                                            Style="{StaticResource GhostButton}"
+                                            Command="{Binding CancelRenameCommand}"
+                                            Width="24"
+                                            Height="24"
+                                            MinHeight="24"
+                                            Padding="0"
+                                            Margin="1,0,0,0"
+                                            Focusable="False"
+                                            ToolTip="取消 (Esc)">
+                                            <Path
+                                                Data="M 2.5,2.5 L 9.5,9.5 M 9.5,2.5 L 2.5,9.5"
+                                                Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                StrokeThickness="1.35"
+                                                StrokeStartLineCap="Round"
+                                                StrokeEndLineCap="Round"
+                                                Width="10"
+                                                Height="10"/>
+                                        </Button>
+                                    </Grid>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- 右侧主对话区 -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+        <!-- 主对话工作区（启用 UI 虚拟化，折叠/展开侧边栏仅重排当前可见气泡） -->
         <Grid Grid.Row="0">
-            <ScrollViewer
-                x:Name="ChatScrollViewer"
-                VerticalScrollBarVisibility="Auto"
-                HorizontalScrollBarVisibility="Disabled"
-                ScrollChanged="ChatScrollViewer_ScrollChanged">
-                <ItemsControl
-                    ItemsSource="{Binding ChatMessages}"
-                    MaxWidth="920"
-                    Margin="20,16,20,12">
-                    <ItemsControl.Resources>
-                        <DataTemplate DataType="{x:Type vm:ChatMessageViewModel}">
-                            <uc:ChatBubble/>
-                        </DataTemplate>
-                        <DataTemplate DataType="{x:Type vm:ThinkingItemViewModel}">
-                            <uc:ThinkingBubble/>
-                        </DataTemplate>
-                        <DataTemplate DataType="{x:Type vm:ToolCallItemViewModel}">
-                            <uc:ToolCallBubble/>
-                        </DataTemplate>
-                    </ItemsControl.Resources>
-                </ItemsControl>
-            </ScrollViewer>
+            <ListBox
+                x:Name="ChatMessageList"
+                ItemsSource="{Binding ChatMessages}"
+                Background="Transparent"
+                BorderThickness="0"
+                Padding="0,14,0,12"
+                FocusVisualStyle="{x:Null}"
+                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                ScrollViewer.CanContentScroll="True"
+                ScrollViewer.ScrollChanged="ChatScrollViewer_ScrollChanged"
+                VirtualizingPanel.IsVirtualizing="True"
+                VirtualizingPanel.VirtualizationMode="Standard"
+                VirtualizingPanel.ScrollUnit="Pixel">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Focusable" Value="False"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <ContentPresenter
+                                        MaxWidth="920"
+                                        Margin="20,0,20,0"
+                                        HorizontalAlignment="Stretch"/>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.Resources>
+                    <DataTemplate DataType="{x:Type vm:ChatMessageViewModel}">
+                        <uc:ChatBubble/>
+                    </DataTemplate>
+                    <DataTemplate DataType="{x:Type vm:ThinkingItemViewModel}">
+                        <uc:ThinkingBubble/>
+                    </DataTemplate>
+                    <DataTemplate DataType="{x:Type vm:ToolCallItemViewModel}">
+                        <uc:ToolCallBubble/>
+                    </DataTemplate>
+                </ListBox.Resources>
+            </ListBox>
 
             <!-- 空会话工作台欢迎页 -->
             <StackPanel
@@ -543,6 +875,7 @@
                 </Grid>
             </Border>
         </Border>
+            </Grid>
         </Grid>
 
         <!-- 页面 2：内嵌设置页（从右上角「设置」按钮位置展开，返回时原路缩回） -->

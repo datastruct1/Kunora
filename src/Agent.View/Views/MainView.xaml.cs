@@ -4,6 +4,8 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
@@ -19,6 +21,7 @@ namespace Agent.View.Views
         private Point _settingsAnchorOrigin = new Point(0.92, 0.0);
         private double _settingsAnchorOffsetY = -18.0;
         private int _transitionGeneration;
+        private int _sidebarAnimGeneration;
 
         public MainView()
         {
@@ -32,6 +35,7 @@ namespace Agent.View.Views
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             AttachViewModel(DataContext as MainViewModel);
+            ApplySidebarState(_attachedVm == null || _attachedVm.IsSidebarOpen, immediate: true);
             ApplyResponsiveLayout(ActualWidth);
         }
 
@@ -54,6 +58,32 @@ namespace Agent.View.Views
             ContextProgressBar.Visibility = compactVisibility;
             QuickReasoningLabel.Visibility = compactVisibility;
             QuickModelLabel.Visibility = width < 500 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void ApplySidebarState(bool open, bool immediate = false)
+        {
+            ++_sidebarAnimGeneration;
+            SidebarTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+            SessionSidebar.BeginAnimation(OpacityProperty, null);
+
+            // 单次切换列宽，避免逐帧触发布局重排；消息区已开启虚拟化，切换仅重排可见气泡
+            SidebarColumn.Width = new GridLength(open ? 232 : 0);
+            SessionSidebar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+
+            if (!open || immediate)
+            {
+                SidebarTranslate.X = 0;
+                SessionSidebar.Opacity = 1;
+                return;
+            }
+
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            SidebarTranslate.BeginAnimation(
+                TranslateTransform.XProperty,
+                new DoubleAnimation(-14, 0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            SessionSidebar.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(0.4, 1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -82,10 +112,72 @@ namespace Agent.View.Views
 
         private void OnViewModelPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName != nameof(MainViewModel.IsSettingsOpen) || _attachedVm == null)
+            if (_attachedVm == null)
                 return;
 
-            AnimatePageTransition(_attachedVm.IsSettingsOpen);
+            if (e.PropertyName == nameof(MainViewModel.IsSidebarOpen))
+            {
+                ApplySidebarState(_attachedVm.IsSidebarOpen);
+                return;
+            }
+
+            if (e.PropertyName == nameof(MainViewModel.IsSettingsOpen))
+            {
+                AnimatePageTransition(_attachedVm.IsSettingsOpen);
+            }
+        }
+
+        private void SessionMoreButton_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            var button = sender as Button;
+            var menu = button?.ContextMenu;
+            if (menu == null)
+                return;
+
+            menu.PlacementTarget = button;
+            menu.Placement = PlacementMode.Bottom;
+            menu.DataContext = button.DataContext;
+            menu.IsOpen = true;
+        }
+
+        private void SessionRenameBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (e.NewValue is bool visible && visible && sender is TextBox textBox)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    textBox.Focus();
+                    textBox.SelectAll();
+                }));
+            }
+        }
+
+        private void SessionRenameBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            var item = (sender as FrameworkElement)?.DataContext as SessionItemViewModel;
+            if (item == null)
+                return;
+
+            if (e.Key == Key.Enter)
+            {
+                item.CommitRenameCommand.Execute(null);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                item.CancelRenameCommand.Execute(null);
+                e.Handled = true;
+            }
+        }
+
+        private void SessionRenameBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            var item = (sender as FrameworkElement)?.DataContext as SessionItemViewModel;
+            if (item != null && item.IsEditing)
+            {
+                item.CommitRenameCommand.Execute(null);
+            }
         }
 
         private void CaptureSettingsAnchor()
@@ -199,7 +291,7 @@ namespace Agent.View.Views
 
         private void ChatScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
         {
-            if (!(sender is ScrollViewer scrollViewer))
+            if (!(e.OriginalSource is ScrollViewer scrollViewer))
                 return;
 
             // 用户手动滚动时，判断是否仍停留在底部附近

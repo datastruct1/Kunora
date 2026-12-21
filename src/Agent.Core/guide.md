@@ -303,3 +303,242 @@ namespace Agent.Core.Tools
 4. **取消与大结果防护**：耗时循环是否检查 `cancellationToken.ThrowIfCancellationRequested()`？`catch (Exception)` 时是否对 `OperationCanceledException` 放行重抛？返回文本是否有字符/条数上限？
 5. **风险分级准确**：读操作标 `ReadOnly`，创建/改写文件标 `Write`，删除/执行外部命令标 `Dangerous`。
 6. **DI 注册完成**：是否在 [App.xaml.cs](file:///e:/PortalAgent/src/Agent.View/App.xaml.cs) 里调用了 `registry.Register(new XxxTool());`？
+
+
+
+
+# PortalAgent 上下文管理开发指南（边看边写版）
+
+> 本文档结合当前仓库结构（`Agent.Core` 基于 `netstandard2.0`，`Agent.View` 基于 `.NET Framework 4.8` WPF）编写，按**推荐开发顺序**把上下文管理拆成 4 个渐进任务，供你边看边写。
+
+---
+
+## 一、现状诊断与升级路线图
+
+### 当前已有基础
+- [AgentRunner.cs](file:///e:/PortalAgent/src/Agent.Core/Agent/AgentRunner.cs#L194-L226) 已有简单的滑动窗口裁剪 `BuildContextWindow`（限制 60 条消息 / 60,000 字符，并剔除窗口开头孤立的 `Tool` 消息）。
+- [MainViewModel.cs](file:///e:/PortalAgent/src/Agent.View/ViewModels/MainViewModel.cs) 已有底部的 `上下文 X / 128k` 进度条，但按 `总字符数 / 2` 粗略估算。
+
+### 当前存在的 4 个短板
+1. **前后口径脱节**：UI 按 `128k tokens` 显示，但 `AgentRunner` 在 `60,000 字符`（约 25k~35k tokens）或 `60 条` 就开始硬丢弃旧消息了。
+2. **统计漏算工具调用参数**：`BuildContextWindow` 只统计了 `msg.Content?.Length`，像 `write_file` / `edit_file` 这种把大量代码放在 `ToolCalls[].ArgumentsJson` 里的消息没有算进去。
+3. **只有硬丢弃，没有摘要压缩**：长任务中旧消息被直接裁掉，模型容易在多轮改代码后忘记最初需求。
+4. **缺少真实 `usage` 统计与旧工具结果折叠**：连续读几个大文件就会快速挤占窗口，且界面显示的是估算值而非接口真实消耗。
+
+### 推荐开发顺序
+
+| 顺序 | 任务 | 涉及文件 | 核心目标 |
+| :-: | :--- | :--- | :--- |
+| **1** | 抽离 `ContextManager` + 统一口径 | 新增 `Agent.Core/Agent/ContextManager.cs`、改 `AgentRunner.cs` / `MainViewModel.cs` | 精准估算 Token（含 `ToolCalls` 与 `SystemPrompt`），让 UI 和引擎共用同一个上限 |
+| **2** | 上下文自动 / 手动压缩 | 改 `ChatSession.cs`、`ContextManager.cs`、`AgentRunner.cs`、`AgentEvent.cs`、`MainViewModel.cs` | 新增 `Summary` + `SummarizedMessageCount` 游标，不删用户可见历史，自动/手动把早期对话压成摘要 |
+| **3** | 解析 SSE 真实 `usage` Token | 改 `LlmStreamEvent.cs`、`OpenAiLlmClient.cs`、`LlmOptions.cs`、`ChatSession.cs` | 接入接口真实 `prompt_tokens` / `completion_tokens`，UI 优先展示真实值 |
+| **4** | 旧工具结果自动折叠（进阶） | 改 `ContextManager.cs` | 组装请求时临时折叠多轮以前的超大 `Tool` 返回结果（不破坏本地持久化原文） |
+
+---
+
+## 二、逐个任务开发卡片
+
+### 任务 1：抽离 `ContextManager` + 精准估算 Token + 统一前后端口径
+
+- **目标文件**：新建 `src/Agent.Core/Agent/ContextManager.cs`
+- **为什么抽离成独立类？**
+  以后 `AgentRunner` 发请求前、以及 `MainViewModel` 刷新底部上下文进度条时，**调用同一个 `ContextManager` 实例/方法**，彻底杜绝“UI 显示没满、后端其实已经裁掉”的不一致。
+
+#### 1. 核心属性与默认配置
+```csharp
+public class ContextManager
+{
+    public int MaxContextTokens { get; set; } = 64000;      // 统一上限（后续可接入设置页）
+    public int ReserveOutputTokens { get; set; } = 8000;    // 给模型本轮回复预留的输出空间
+    public int MaxContextMessages { get; set; } = 60;       // 单次请求最大消息条数保护
+    public double AutoCompactRatio { get; set; } = 0.75;    // 达到 75% 时触发自动压缩（任务 2 使用）
+    public int KeepRecentMessages { get; set; } = 10;       // 压缩时至少保留最近 N 条（任务 2 使用）
+}
+```
+> 实际可用的输入预算：`inputBudget = MaxContextTokens - ReserveOutputTokens`。
+
+#### 2. 精准估算 Token（比粗暴 `÷ 2` 准得多）
+在 `ContextManager` 中写两个小方法：
+
+- **`EstimateTokens(string text)`**：
+  - 逐字符判断：`ch < 128`（英文/数字/代码符号）累加 `0.28`，`ch >= 128`（中文/全角字符）累加 `0.7`。
+  - 返回 `(int)Math.Ceiling(sum)`。
+- **`EstimateMessageTokens(AgentMessage msg)`**：
+  - 基础消息结构开销：`+4` tokens。
+  - **必须全部计入**：
+    - `msg.Content`
+    - 如果 `msg.ToolCalls != null`：遍历每个 `tc`，累加 `tc.Name` 和 `tc.ArgumentsJson`（再加 `+8` 结构开销）
+    - 如果 `!string.IsNullOrEmpty(msg.ToolCallId)`：`+6`
+- **`EstimateSessionTokens(ChatSession session)`**：
+  - 计入 `session.SystemPrompt` + `session.Summary`（任务 2 加入）+ 从 `session.SummarizedMessageCount` 开始的所有未压缩消息。
+
+#### 3. 安全裁剪窗口 `BuildRequestMessages(ChatSession session)`
+1. 取出未压缩区间的起始下标 `startIdx`（任务 1 暂时为 `0`，任务 2 改为 `session.SummarizedMessageCount`）。
+2. 从 `allMessages.Count - 1` 倒序向前收集消息，累加 `usedTokens`（扣除 `SystemPrompt` 和 `Summary` 的 token 占用）。
+3. 当 `selected.Count > 0` 且（`selected.Count >= MaxContextMessages` 或 `usedTokens + msgTokens > inputBudget`）时 `break`。
+4. `selected.Reverse()` 恢复时间正序。
+5. **协议防错保护（关键！）**：
+   - 裁剪后的窗口开头**绝不能**是孤立的 `AgentRole.Tool` 消息（否则 OpenAI 接口必报 HTTP 400）：
+     ```csharp
+     while (selected.Count > 1 && selected[0].Role == AgentRole.Tool)
+     {
+         selected.RemoveAt(0);
+     }
+     ```
+   - 如果 `selected[0]` 是带 `ToolCalls` 的 `Assistant` 消息，且它的后续 `Tool` 消息完整，则合法；若开头只剩一条残缺的 `Assistant(ToolCalls)` 没紧跟全部 `Tool` 结果，也一并检查保护（因为你是倒序收集的，一般只可能截断在 `Tool` 消息上，上面的 `while` 即可挡住）。
+
+#### 4. 接回 `AgentRunner` 与 `MainViewModel`
+1. 在 [AgentRunner.cs](file:///e:/PortalAgent/src/Agent.Core/Agent/AgentRunner.cs) 中：
+   - 持有 `public ContextManager Context { get; } = new ContextManager();`
+   - 把 `BuildContextWindow(session.Messages)` 替换为 `Context.BuildRequestMessages(session)`（顺便删掉原来写死的 `MaxContextChars`）。
+2. 在 [MainViewModel.cs](file:///e:/PortalAgent/src/Agent.View/ViewModels/MainViewModel.cs) 中：
+   - 修改 `RefreshContextUsage()`：直接调用 `_agentRunner.Context.EstimateSessionTokens(_currentSession)` 和 `_agentRunner.Context.MaxContextTokens`。
+   - UI 格式化统一用同一个上限（例如 `1.4k / 64k`，不再写死 `128k`）。
+
+#### 5. 验收检查
+- 随便读一个几千字的文件再调一次 `write_file`，确认底部上下文数值明显上涨（说明 `ToolCalls[].ArgumentsJson` 已正确计入）。
+- 调低 `MaxContextTokens` 做测试（比如临时设成 `1000`），确认不会报 HTTP 400（不会出现孤立 `Tool` 消息）。
+
+---
+
+### 任务 2：上下文自动 / 手动压缩（Compaction）
+
+> [!IMPORTANT]
+> **核心设计原则：只移动游标，绝不删除 `session.Messages`！**
+> 这样界面上的历史气泡和磁盘上的 JSON 聊天记录永远完整保留，用户随时可以往上翻看最初的对话，而发给大模型的上下文却变得很轻量。
+
+#### 1. 扩展 [ChatSession.cs](file:///e:/PortalAgent/src/Agent.Core/Models/ChatSession.cs)
+新增 2 个字段（Newtonsoft.Json 自动兼容旧会话文件，反序列化默认为空串和 `0`）：
+```csharp
+/// <summary>早期对话压缩后生成的结构化摘要。</summary>
+public string Summary { get; set; } = string.Empty;
+
+/// <summary>已经被纳入 Summary 的历史消息条数（游标位置）。</summary>
+public int SummarizedMessageCount { get; set; }
+```
+
+#### 2. 把摘要注入请求（改 `ContextManager` 或 `AgentRunner`）
+组装 `LlmRequest.SystemPrompt` 时写一个辅助方法 `BuildEffectiveSystemPrompt(ChatSession session)`：
+- 如果 `string.IsNullOrWhiteSpace(session.Summary)`，原样返回 `session.SystemPrompt`。
+- 否则拼接：
+  ```csharp
+  return (session.SystemPrompt ?? string.Empty) +
+      "\n\n[早期对话摘要（系统自动压缩，供继续参考）：]\n" +
+      session.Summary;
+  ```
+- 同时 `BuildRequestMessages(session)` 只从 `i = session.SummarizedMessageCount` 开始取未压缩消息（注意防御性钳制：`Math.Max(0, Math.Min(session.SummarizedMessageCount, session.Messages.Count))`）。
+
+#### 3. 切分点选择算法（防止拆散工具调用）
+在 `ContextManager` 中写 `int FindCompactSplitIndex(ChatSession session)`：
+1. 计算未压缩消息区间：`start = session.SummarizedMessageCount`，`end = session.Messages.Count`。
+2. 如果 `end - start <= KeepRecentMessages + 4`，返回 `-1`（消息太少，不需要压缩）。
+3. 候选切分点 `split = end - KeepRecentMessages`。
+4. **对齐到用户消息边界（避坑重点！）**：
+   - 向上（往前）找最近的 `session.Messages[i].Role == AgentRole.User`（要求 `i > start + 2`，避免刚压缩完游标几乎没动）。
+   - 如果往前找不到，再往后找最近的 `AgentRole.User`（要求 `i < end - 1`）。
+   - 这样保证：
+     - **待压缩区 `[start, split)`** 结束在一条完整轮次之后；
+     - **保留区 `[split, end)`** 肯定以一条 `User` 消息开头，绝不会把 `Assistant(ToolCalls)` 和它的 `Tool` 结果拆成两半！
+
+#### 4. 实现 `CompactAsync(...)`（放在 `AgentRunner`）
+1. 找到 `split = Context.FindCompactSplitIndex(session)`；如果 `split < 0` 直接返回 `false`。
+2. 把 `session.Summary`（若有旧摘要）和 `session.Messages[start..split)` 序列化成可读纯文本剧本（注意对单条过长的 `Tool` 返回结果先截断到前 600 字符，避免摘要请求本身超长报错）：
+   ```text
+   [用户]: ...
+   [助手]: ...
+   [调用工具 read_file]: {"path":"..."}
+   [工具返回]: ...(前600字)
+   ```
+3. 使用**无工具（`Tools = new List<ToolDefinition>()`）**的单次请求调用 `_llm.StreamChatAsync(...)`，配合清晰的压缩提示词：
+   > `"你是对话上下文压缩助手。请将下方既有摘要（如有）与新增对话整理为一份简洁、高信息密度的中文工作记忆（不超过 600 字），必须保留：1) 用户的核心目标与约束；2) 已完成的改动与涉及的文件路径；3) 关键技术结论/报错原因；4) 尚未完成的待办事项。不要编造信息，不要回答用户问题，直接输出摘要正文。"`
+4. 拿到非空摘要后：
+   - 更新 `session.Summary = newSummary;`
+   - 推进游标 `session.SummarizedMessageCount = split;`
+   - 返回 `true`。
+
+#### 5. 自动触发 + 手动触发
+- **自动触发**：在 `AgentRunner.RunAsync` 每轮发请求前判断：
+  - 若 `Context.ShouldAutoCompact(session)`（即当前未压缩 token >= `MaxContextTokens * AutoCompactRatio`）：
+    - 先 `progress?.Report(AgentEvent.FromText("\n[正在自动压缩早期上下文...]\n"))`（或新增专用事件类型 `AgentEventType.ContextCompacted`）；
+    - 调用 `await CompactAsync(options, session, cancellationToken).ConfigureAwait(false);`
+    - **防死循环保护**：单次 `RunAsync` 最多自动压缩 1~2 次，避免极端情况下一直触发。
+- **手动触发**：
+  - 在 `MainViewModel` 添加 `CompactContextCommand`（条件：`!IsSending && _currentSession != null && _agentRunner.Context.FindCompactSplitIndex(_currentSession) > 0`）。
+  - 在底部的「上下文胶囊」旁加一个小按钮或点击胶囊弹窗触发手动压缩，完成后调用 `_sessionStore.Save(_currentSession)` + `RefreshContextUsage()`。
+
+#### 6. 验收测试
+1. 临时把 `MaxContextTokens` 调小（如 `4000`、`KeepRecentMessages = 4`），连续发几轮带文件读取的对话。
+2. 观察是否自动触发压缩、`session.json` 里是否生成了 `Summary` 且 `SummarizedMessageCount > 0`。
+3. 追问第一轮里提到过的特定名词/文件名，验证模型还能准确回答。
+4. 重启软件加载同一会话，验证 `Messages` 气泡一条没少，但 `Summary` 依然保留生效。
+
+---
+
+### 任务 3：解析 OpenAI SSE 真实 `usage` Token
+
+估算永远只是近似值，接上真实 `usage` 后，底部进度条就会和服务端实际计费/窗口完全一致。
+
+#### 1. 扩展 [LlmStreamEvent.cs](file:///e:/PortalAgent/src/Agent.Core/LLM/LlmStreamEvent.cs)
+1. 在 `LlmStreamEventType` 枚举中增加 `Usage`。
+2. 增加属性：`PromptTokens`、`CompletionTokens`、`TotalTokens`（都是 `int`）。
+3. 增加静态工厂方法 `FromUsage(int promptTokens, int completionTokens, int totalTokens)`。
+
+#### 2. 扩展 [OpenAiLlmClient.cs](file:///e:/PortalAgent/src/Agent.Core/LLM/OpenAiLlmClient.cs)
+1. **请求开启 `usage` 回传**：在 `BuildPayload` 中，受 `options.IncludeUsage`（默认 `true`，放进 `LlmOptions` 以防极少数老旧中转站不认识该字段报 400）控制，附加：
+   ```csharp
+   if (options.IncludeUsage)
+   {
+       payload["stream_options"] = new JObject { ["include_usage"] = true };
+   }
+   ```
+2. **解析 `usage` 帧（最大避坑点！）**：
+   OpenAI 兼容 SSE 流在最后会单独发一帧包含 `usage` 的 JSON，**它的 `choices` 往往是空数组 `[]`！**
+   所以你**必须**把下面这段解析写在 [OpenAiLlmClient.cs 第 134 行](file:///e:/PortalAgent/src/Agent.Core/LLM/OpenAiLlmClient.cs#L134) `if (choices == null || choices.Count == 0) continue;` **之前**：
+   ```csharp
+   var usageObj = json["usage"] as JObject;
+   if (usageObj != null && usageObj.HasValues)
+   {
+       var promptTokens = usageObj["prompt_tokens"]?.Value<int>() ?? 0;
+       var completionTokens = usageObj["completion_tokens"]?.Value<int>() ?? 0;
+       var totalTokens = usageObj["total_tokens"]?.Value<int>() ?? (promptTokens + completionTokens);
+       progress.Report(LlmStreamEvent.FromUsage(promptTokens, completionTokens, totalTokens));
+   }
+   ```
+   > 另外提醒：有的服务商在发完 `usage` 帧后会紧接着发 `data: [DONE]`，这段逻辑完全兼容。
+
+#### 3. 接回 `AgentRunner`、`ChatSession` 与 UI
+1. 在 `ChatSession` 新增 `public int LastPromptTokens { get; set; }` 和 `public int LastCompletionTokens { get; set; }`。
+2. 在 `AgentRunner` 的 `streamCollector` 中收到 `LlmStreamEventType.Usage` 时更新 `session.LastPromptTokens` 和 `session.LastCompletionTokens`（注意：压缩后要把 `LastPromptTokens` 归零，因为下一轮发出去的是新窗口）。
+3. 在 `MainViewModel.RefreshContextUsage()` 中：
+   - 若 `_currentSession.LastPromptTokens > 0`，直接用 `LastPromptTokens` 展示；
+   - 否则（刚新建/刚压缩完还没发请求）回退到 `ContextManager.EstimateSessionTokens(_currentSession)`。
+   - 在 `ToolTip` 里注明当前显示的是“接口真实值”还是“本地估算值”。
+
+---
+
+### 任务 4（进阶）：历史旧工具结果自动折叠
+
+在没有达到压缩阈值之前，最容易吃满上下文的就是**连续读取大文件或搜索结果**（每条 `Tool` 消息动辄几千字）。
+
+#### 实现思路（放在 `ContextManager.BuildRequestMessages` 中）
+1. **绝不直接改原 `session.Messages[i].Content`！**
+   只对即将放进 `LlmRequest.Messages` 的那份列表创建一个浅拷贝 `AgentMessage` 副本。
+2. **折叠规则**：
+   - 假设保留最近 `6` 条消息的完整工具结果不动；
+   - 对于更早的 `AgentRole.Tool` 消息，如果 `msg.Content.Length > 1200`，生成临时副本：
+     ```csharp
+     Content = msg.Content.Substring(0, 300) +
+               $"\n...[历史工具输出过长（原 {msg.Content.Length} 字符），已自动折叠；如需原文请重新调用工具]"
+     ```
+3. **效果**：模型仍记得“以前查过这个文件、大概长什么样”，但不会重复把几万字旧源码每轮重新发送计费。
+
+---
+
+## 三、开发完成后的自检清单
+
+1. **统一口径**：底部上下文上限与 `ContextManager.MaxContextTokens` 是否完全一致？
+2. **计全长度**：估算 token 是否包含 `SystemPrompt`、`Summary`、`Content`、`ToolCalls[].Name` 和 `ToolCalls[].ArgumentsJson`？
+3. **协议不破**：裁剪和压缩切分后，窗口首条是否绝不可能是孤立的 `Tool` 消息？
+4. **无损历史**：压缩是否只移动 `SummarizedMessageCount` 游标而未删除 `session.Messages`？
+5. **`usage` 位置**：`OpenAiLlmClient` 解析 `json["usage"]` 是否放在判断 `choices.Count == 0` **之前**？
+6. **兼容旧接口**：若某个中转站不支持 `stream_options.include_usage` 返回 400，是否可通过开关关闭？
