@@ -650,7 +650,7 @@
                                     Height="26"
                                     Margin="0,0,8,0"
                                     VerticalAlignment="Center"
-                                    ToolTip="当前会话估算上下文长度">
+                                    ToolTip="{Binding ContextUsageToolTip}">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock
                                             x:Name="ContextLabelText"

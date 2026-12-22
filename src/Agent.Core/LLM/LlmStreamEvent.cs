@@ -9,7 +9,8 @@ namespace Agent.Core.LLM
         TextDelta,
         ReasoningDelta,
         ToolCallDelta,
-        Finished
+        Finished,
+        Usage
     }
     public class LlmStreamEvent
     {
@@ -19,12 +20,15 @@ namespace Agent.Core.LLM
 
         // Type == ReasoningDelta
         public string ReasoningDelta { get; set; }
-       
+
         // Type == ToolCallDelta（流式下参数 JSON 是分片到达的，靠 ToolCallIndex 拼接）
         public int ToolCallIndex { get; set; }
         public string ToolCallId { get; set; }
         public string ToolNameDelta { get; set; }
         public string ToolArgumentsDelta { get; set; }
+        public int PromptTokens { get; set; }
+        public int CompletionTokens { get; set; }
+        public int TotalTokens { get; set; }
 
         // Type == Finished（如 "stop"、"tool_calls"、"length"）
         public string FinishReason { get; set; }
@@ -32,8 +36,8 @@ namespace Agent.Core.LLM
         {
             return new LlmStreamEvent
             {
-               Type = LlmStreamEventType.TextDelta,
-               TextDelta = text,
+                Type = LlmStreamEventType.TextDelta,
+                TextDelta = text,
             };
         }
 
@@ -62,6 +66,16 @@ namespace Agent.Core.LLM
             {
                 Type = LlmStreamEventType.Finished,
                 FinishReason = finished
+            };
+        }
+        public static LlmStreamEvent FromUsage(int promptTokens, int completionTokens, int totalTokens)
+        {
+            return new LlmStreamEvent
+            {
+                Type = LlmStreamEventType.Usage,
+                PromptTokens = promptTokens,
+                CompletionTokens = completionTokens,
+                TotalTokens = totalTokens
             };
         }
     }

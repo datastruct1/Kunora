@@ -93,6 +93,14 @@ namespace Agent.Core.Agent
                         }
                         builder.Append(ev.ToolCallId, ev.ToolNameDelta, ev.ToolArgumentsDelta);
                     }
+                    else if (ev.Type == LlmStreamEventType.Usage && ev.PromptTokens > 0)
+                    {
+                        lock (session.SyncRoot)
+                        {
+                            session.LastPromptTokens = ev.PromptTokens;
+                            session.LastCompletionTokens = ev.CompletionTokens;
+                        }
+                    }
                 });
 
                 try
@@ -111,6 +119,8 @@ namespace Agent.Core.Agent
                             lock (session.SyncRoot)
                             {
                                 session.Messages.Add(AgentMessage.Assistant(partialText));
+                                session.LastPromptTokens = 0;
+                                session.LastCompletionTokens = 0;
                             }
                         }
                     }
@@ -215,6 +225,14 @@ namespace Agent.Core.Agent
                     summaryBuilder.Append(ev.TextDelta);
                     progress?.Report(AgentEvent.FromText(ev.TextDelta));
                 }
+                else if (ev.Type == LlmStreamEventType.Usage && ev.PromptTokens > 0)
+                {
+                    lock (session.SyncRoot)
+                    {
+                        session.LastPromptTokens = ev.PromptTokens;
+                        session.LastCompletionTokens = ev.CompletionTokens;
+                    }
+                }
             });
 
             await _llm.StreamChatAsync(options, summaryRequest, summaryCollector, cancellationToken)
@@ -297,6 +315,8 @@ namespace Agent.Core.Agent
             {
                 session.Summary = newSummary;
                 session.SummarizedMessageCount = splitIndex;
+                session.LastPromptTokens = 0;
+                session.LastCompletionTokens = 0;
             }
             return true;
         }

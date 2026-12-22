@@ -328,11 +328,18 @@ namespace Agent.View.ViewModels
             }
         }
 
-        private string _contextUsageText = "0 / 128k";
+        private string _contextUsageText = "0 / 64k";
         public string ContextUsageText
         {
             get => _contextUsageText;
             private set => SetProperty(ref _contextUsageText, value, nameof(ContextUsageText));
+        }
+
+        private string _contextUsageToolTip = "当前会话估算上下文长度";
+        public string ContextUsageToolTip
+        {
+            get => _contextUsageToolTip;
+            private set => SetProperty(ref _contextUsageToolTip, value, nameof(ContextUsageToolTip));
         }
 
         private double _contextUsagePercent;
@@ -1037,14 +1044,34 @@ namespace Agent.View.ViewModels
             {
                 ContextUsageText = $"0 / {maxLabel}";
                 ContextUsagePercent = 0;
+                ContextUsageToolTip = $"当前会话估算上下文长度（上限 {maxLabel}）";
                 return;
             }
 
-            var estimatedTokens = _agentRunner.ContextManager.EstimateSessionTokens(_currentSession);
-            ContextUsageText = estimatedTokens >= 1000
-                ? $"{estimatedTokens / 1000.0:0.0}k / {maxLabel}"
-                : $"{estimatedTokens} / {maxLabel}";
-            ContextUsagePercent = Math.Min(100.0, estimatedTokens * 100.0 / maxTokens);
+            int lastPromptTokens;
+            int lastCompletionTokens;
+            lock (_currentSession.SyncRoot)
+            {
+                lastPromptTokens = _currentSession.LastPromptTokens;
+                lastCompletionTokens = _currentSession.LastCompletionTokens;
+            }
+
+            int displayTokens;
+            if (lastPromptTokens > 0)
+            {
+                displayTokens = lastPromptTokens;
+                ContextUsageToolTip = $"接口真实统计：输入 {lastPromptTokens} / 输出 {lastCompletionTokens} tokens（上限 {maxLabel}）";
+            }
+            else
+            {
+                displayTokens = _agentRunner.ContextManager.EstimateSessionTokens(_currentSession);
+                ContextUsageToolTip = $"本地估算上下文长度：约 {displayTokens} tokens（上限 {maxLabel}）";
+            }
+
+            ContextUsageText = displayTokens >= 1000
+                ? $"{displayTokens / 1000.0:0.0}k / {maxLabel}"
+                : $"{displayTokens} / {maxLabel}";
+            ContextUsagePercent = Math.Min(100.0, displayTokens * 100.0 / maxTokens);
         }
 
         #endregion

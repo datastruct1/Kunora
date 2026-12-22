@@ -74,8 +74,7 @@ namespace Agent.Core.LLM
                 throw new ArgumentNullException(nameof(progress));
 
             var endpoint = BuildEndpoint(options.BaseUrl, "chat/completions");
-            var payload = BuildPayload(options.ModelId, request, options.ReasoningEffort);
-
+            var payload = BuildPayload(options.ModelId, request, options.ReasoningEffort,options.IncludeUsage);
             var idleTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             using (var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint))
@@ -134,6 +133,14 @@ namespace Agent.Core.LLM
                                 ThrowIfStreamError(json);
 
                                 var choices = json["choices"] as JArray;
+                                var usageObj = json["usage"] as JObject;
+                                if (usageObj != null && usageObj.HasValues)
+                                {
+                                    var promptTokens = usageObj["prompt_tokens"]?.Value<int>() ?? 0;
+                                    var completionTokens = usageObj["completion_tokens"]?.Value<int>() ?? 0;
+                                    var totalTokens = usageObj["total_tokens"]?.Value<int>() ?? (promptTokens + completionTokens);
+                                    progress.Report(LlmStreamEvent.FromUsage(promptTokens, completionTokens, totalTokens));
+                                }
                                 if (choices == null || choices.Count == 0)
                                     continue;
 
@@ -200,7 +207,7 @@ namespace Agent.Core.LLM
             }
         }
 
-        private static JObject BuildPayload(string modelId, LlmRequest request, string reasoningEffort)
+        private static JObject BuildPayload(string modelId, LlmRequest request, string reasoningEffort, bool includeUsage)
         {
             var messagesArray = new JArray();
 
@@ -229,6 +236,14 @@ namespace Agent.Core.LLM
                 ["messages"] = messagesArray,
                 ["stream"] = true
             };
+
+            if (includeUsage)
+            {
+                payload["stream_options"] = new JObject
+                {
+                    ["include_usage"] = true
+                };
+            }
 
             if (!string.IsNullOrWhiteSpace(reasoningEffort))
             {

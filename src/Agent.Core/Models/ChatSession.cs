@@ -23,7 +23,8 @@ namespace Agent.Core.Models
         public string Summary { get; set; } = string.Empty;
         /// <summary>已经被纳入 Summary 的历史消息条数（游标位置）。</summary>
         public int SummarizedMessageCount { get; set; }
-
+        public int LastPromptTokens { get; set; }
+        public int LastCompletionTokens { get; set; }
         public List<AgentMessage> Messages { get; set; } = new List<AgentMessage>();
 
         [JsonIgnore]
