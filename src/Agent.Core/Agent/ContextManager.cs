@@ -12,7 +12,36 @@ namespace Agent.Core.Agent
         public int MaxContextMessages { get; set; } = 60;       // 单次请求最大消息条数保护
         public double AutoCompactRatio { get; set; } = 0.75;    // 达到 75% 时触发自动压缩（任务 2 使用）
         public int KeepRecentMessages { get; set; } = 10;       // 压缩时至少保留最近 N 条（任务 2 使用）
+        public int KeepFullToolResultRecentMessages { get; set; } = 6; // 最近 N 条消息里的工具结果保持原文
+        public int FoldToolResultThresholdChars { get; set; } = 1200;  // 旧工具结果超过多少字符才折叠
+        public int FoldToolResultPreviewChars { get; set; } = 300;     // 折叠后保留开头多少字符
 
+        private AgentMessage PrepareMessageForRequest(AgentMessage msg, int index, int totalCount)
+        {
+            if (msg == null || msg.Role != AgentRole.Tool)
+                return msg;
+
+            // 距离末尾的步数：最后一条是 0，倒数第 2 条是 1 ...
+            var distanceFromEnd = totalCount - 1 - index;
+            if (distanceFromEnd < KeepFullToolResultRecentMessages)
+                return msg;
+
+            if (string.IsNullOrEmpty(msg.Content) || msg.Content.Length <= FoldToolResultThresholdChars)
+                return msg;
+
+            var previewLen = Math.Min(FoldToolResultPreviewChars, msg.Content.Length);
+            var foldedContent = msg.Content.Substring(0, previewLen) +
+                $"\n...[历史工具输出过长（原 {msg.Content.Length} 字符），已自动折叠；如需原文请重新调用工具]";
+
+            return new AgentMessage
+            {
+                Id = msg.Id,
+                Role = AgentRole.Tool,
+                ToolCallId = msg.ToolCallId,   // 必须原样保留，否则接口会报 HTTP 400
+                Timestamp = msg.Timestamp,
+                Content = foldedContent
+            };
+        }
         public int GetStartIndex(ChatSession session)
         {
             if (session == null) return 0;
@@ -65,12 +94,13 @@ namespace Agent.Core.Agent
             {
                 var startIndex = GetStartIndex(session);
                 var total = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
-                for (int i = startIndex; i < session.Messages.Count; i++)
+                var totalCount = session.Messages.Count;
+                for (int i = startIndex; i < totalCount; i++)
                 {
-                    var message = session.Messages;
-                    if (message[i] != null)
+                    var msg = PrepareMessageForRequest(session.Messages[i], i, totalCount);
+                    if (msg != null)
                     {
-                        total += EstimateMessageTokens(message[i]);
+                        total += EstimateMessageTokens(msg);
                     }
                 }
 
@@ -88,9 +118,11 @@ namespace Agent.Core.Agent
                 var selected = new List<AgentMessage>();
                 var inputBudget = Math.Max(1000, MaxContextTokens - ReserveOutputTokens);
                 var usedTokens = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
-                for (int i = session.Messages.Count - 1; i >= startIndex; i--)
+                var totalCount = session.Messages.Count;
+                for (int i = totalCount - 1; i >= startIndex; i--)
                 {
-                    var msg = session.Messages[i];
+                    var msg = PrepareMessageForRequest(session.Messages[i], i, totalCount);
+                    if (msg == null) continue;
                     var msgTokens = EstimateMessageTokens(msg);
                     if (selected.Count > 0 && (selected.Count >= MaxContextMessages || usedTokens + msgTokens > inputBudget))
                     {
