@@ -543,3 +543,1218 @@ public int SummarizedMessageCount { get; set; }
 4. **无损历史**：压缩是否只移动 `SummarizedMessageCount` 游标而未删除 `session.Messages`？
 5. **`usage` 位置**：`OpenAiLlmClient` 解析 `json["usage"]` 是否放在判断 `choices.Count == 0` **之前**？
 6. **兼容旧接口**：若某个中转站不支持 `stream_options.include_usage` 返回 400，是否可通过开关关闭？
+
+
+---
+
+# PortalAgent Agent 核心能力完善指南（详尽实战版）
+
+> [!NOTE]
+> 本章节在接入西门子 TIA Openness 接口前，补齐成熟桌面 Agent 所需的 5 项核心能力。所有代码示例严格遵循当前仓库约束：
+> - **`Agent.Core`**：`netstandard2.0` + **C# 7.3**（不要使用 `using var`、`switch` 表达式、范围切片 `..`、可空注解、`Path.GetRelativePath`、`string.Contains(s, StringComparison)`、`Process.WaitForExitAsync`）。
+> - **`Agent.View`**：`.NET Framework 4.8` + WPF + **C# 7.3**。
+> - **多对话并发**：任何读写 `ChatSession` 字段的操作都要包进 `lock (session.SyncRoot)`（锁不要跨越 `await`）；**严禁使用静态全局可变变量保存“当前工作区/当前会话”**，统一走 `AsyncLocal<T>`。
+
+## 一、5 项核心任务总览
+
+| 编号 | 任务 | 主要改动文件 | 核心设计点 | 依赖 |
+| :-: | :--- | :--- | :--- | :-: |
+| **A1** | `ReadFileTool` 分页带行号 + 工程级 `SystemPrompt` | `ReadFileTool.cs`、`ChatSession.cs`、`ContextManager.cs` | 流式分页读取 + 总字符保护；明确工具使用准则与动态环境注入 | 无 |
+| **A2** | 工作区绑定 + 并发隔离 + 规则文件自动加载 | 新增 `ToolExecutionContext.cs`、`WorkspacePathResolver.cs`；改 `ChatSession.cs`、`AgentRunner.cs`、7 个工具、`ContextManager.cs`、UI | `AsyncLocal<ToolExecutionContext>` 保证多对话各自绑定不同工作区不串台；自动读取 `PORTAL_AGENT.md` / `AGENTS.md` | 建议先做 A1 |
+| **A3** | 执行可靠性（LLM 瞬时重试 + 重复失败防死循环） | `OpenAiLlmClient.cs`、`AgentRunner.cs` | 仅在收到首帧前重试 `429/502/503/504`；连续 3 次同类失败主动纠偏 | 无 |
+| **A4** | 升级人工审批（Diff 预览 + 拒绝附原因 + 会话级放行） | `IToolApprovalService.cs`、`ChatSession.cs`、`AgentRunner.cs`、新增 `ApprovalPreviewBuilder.cs`、`ToolApprovalDialog.xaml(.cs)` | 区分 `AllowOnce` / `AllowForSession` / `Deny` + `Feedback`；越出工作区强警告 | 依赖 A2（用于越界检测） |
+| **A5** | 任务规划工具（`update_plan`）+ 手动压缩入口 + 模型窗口可配 | 新增 `PlanStep.cs`、`UpdatePlanTool.cs`；改 `AgentEvent.cs`、`ChatSession.cs`、`MainViewModel.cs`、`MainView.xaml` | 通过 `ToolExecutionContext.Current` 并发安全推送计划进度；补齐 `CompactContextCommand` | 依赖 A2（`ToolExecutionContext`） |
+
+> [!TIP]
+> **顺手修复一个小笔误**：在当前 [WriteFileTool.cs](file:///e:/PortalAgent/src/Agent.Core/Tools/WriteFileTool.cs#L77-L88) 中，3 个 `catch` 的提示文案写成了“没有删除权限 / 删除失败 / 删除文件时发生异常”（复制自 `DeleteFileTool`），做 A2 顺手改成“写入”即可。
+
+---
+
+## 二、逐项详尽开发指南
+
+### 任务 A1：升级 `ReadFileTool` 分页带行号读取 + 工程级 `SystemPrompt`
+
+#### 1. 改造 `ReadFileTool.cs`
+
+- **目标文件**：[ReadFileTool.cs](file:///e:/PortalAgent/src/Agent.Core/Tools/ReadFileTool.cs)
+- **要解决的问题**：
+  1. 原实现用 `File.ReadAllText` 一次性截断到 `8000` 字符，大文件后半段永远看不到；
+  2. 没有行号，模型用 `edit_file` 修改大文件时难以定位和确认上下行。
+
+完整替换参考代码（已兼容 `netstandard2.0` 与 C# 7.3）：
+
+```csharp
+using Newtonsoft.Json.Linq;
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Agent.Core.Tools
+{
+    public class ReadFileTool : IAgentTool
+    {
+        public string Name => "read_file";
+
+        public string Description =>
+            "按行分页读取本地文本文件内容并附带行号。适合查看源码或配置；大文件请配合 start_line 和 line_count 分段读取。";
+
+        public ToolRiskLevel RiskLevel => ToolRiskLevel.ReadOnly;
+
+        public JObject ParametersSchema => new JObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JObject
+            {
+                ["path"] = new JObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "要读取的文件路径（完成任务 A2 后支持相对工作区路径）"
+                },
+                ["start_line"] = new JObject
+                {
+                    ["type"] = "integer",
+                    ["description"] = "起始行号（从 1 开始），默认 1"
+                },
+                ["line_count"] = new JObject
+                {
+                    ["type"] = "integer",
+                    ["description"] = "最多读取行数，默认 200，范围 1~500"
+                }
+            },
+            ["required"] = new JArray("path")
+        };
+
+        public Task<string> ExecuteAsync(JObject arguments, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var rawPath = ((string)arguments?["path"])?.Trim();
+            if (string.IsNullOrWhiteSpace(rawPath))
+                return Task.FromResult("错误：缺少参数 path。");
+
+            // 完成任务 A2 后，这里改为 WorkspacePathResolver.ResolvePath(rawPath)
+            var path = rawPath;
+
+            if (!File.Exists(path))
+                return Task.FromResult($"错误：文件不存在：{path}");
+
+            var fileLength = new FileInfo(path).Length;
+            if (fileLength > 2 * 1024 * 1024)
+                return Task.FromResult($"错误：文件过大（{fileLength / 1024} KB），请改用 search_file 搜索关键字或缩小目标。");
+
+            var startLine = Math.Max(1, TryGetInt(arguments?["start_line"], 1));
+            var lineCount = Math.Max(1, Math.Min(500, TryGetInt(arguments?["line_count"], 200)));
+            const int maxChars = 8000;
+
+            try
+            {
+                var sb = new StringBuilder();
+                var totalLines = 0;
+                var endLineIncluded = startLine - 1;
+                var shownLines = 0;
+                var truncatedByChars = false;
+
+                using (var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        totalLines++;
+
+                        if (totalLines < startLine)
+                            continue;
+
+                        if (shownLines >= lineCount || truncatedByChars)
+                            continue; // 继续计数以得到准确总行数（最多到 2MB，开销很小）
+
+                        var formatted = $"{totalLines}: {line}";
+                        if (sb.Length > 0 && sb.Length + formatted.Length + 2 > maxChars)
+                        {
+                            truncatedByChars = true;
+                            continue;
+                        }
+
+                        if (formatted.Length > maxChars)
+                        {
+                            // 单行超长（如压缩后的 JS/JSON），截断该行而不是返回空结果
+                            sb.AppendLine(formatted.Substring(0, maxChars) + "...[单行过长，已截断]");
+                            endLineIncluded = totalLines;
+                            shownLines++;
+                            truncatedByChars = true;
+                            continue;
+                        }
+
+                        sb.AppendLine(formatted);
+                        endLineIncluded = totalLines;
+                        shownLines++;
+                    }
+                }
+
+                if (totalLines == 0)
+                    return Task.FromResult($"文件内容为空：{path}");
+
+                if (startLine > totalLines)
+                    return Task.FromResult($"错误：start_line={startLine} 超出文件总行数（共 {totalLines} 行）。");
+
+                var header = new StringBuilder();
+                header.Append($"文件：{path} | 显示第 {startLine}-{endLineIncluded} 行 / 共 {totalLines} 行");
+                if (truncatedByChars)
+                    header.Append("（已触发字符上限截断）");
+                if (endLineIncluded < totalLines)
+                    header.Append($" | 可传入 start_line={endLineIncluded + 1} 继续读取");
+
+                return Task.FromResult(header.ToString() + "\n" + sb.ToString().TrimEnd());
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult($"错误：读取文件失败：{ex.Message}");
+            }
+        }
+
+        private static int TryGetInt(JToken token, int defaultValue)
+        {
+            if (token == null || token.Type == JTokenType.Null)
+                return defaultValue;
+
+            if (token.Type == JTokenType.Integer)
+                return token.Value<int>();
+
+            int parsed;
+            if (token.Type == JTokenType.String && int.TryParse((string)token, out parsed))
+                return parsed;
+
+            return defaultValue;
+        }
+    }
+}
+```
+
+> [!TIP]
+> **为什么用 `TryGetInt` 而不是 `arguments?["start_line"]?.Value<int>()`？**
+> 部分模型在工具调用时偶尔会把数字传成字符串 `"100"` 或浮点 `100.0`，直接 `Value<int>()` 遇到非标准值容易抛异常；`TryGetInt` 可以安全兼容。
+
+#### 2. 升级工程级 `DefaultSystemPrompt`
+
+打开 [ChatSession.cs](file:///e:/PortalAgent/src/Agent.Core/Models/ChatSession.cs)，将 `DefaultSystemPrompt` 改为结构清晰、带明确工具使用纪律的版本：
+
+```csharp
+public const string DefaultSystemPrompt =
+    "你是 Portal Agent，一位专注西门子工业自动化（TIA Portal / S7 / SCL）与软件工程的桌面智能助手。\n\n" +
+    "## 工作准则\n" +
+    "1. **先查再改**：修改或评论任何文件前，先用 `read_file` 或 `search_file` 确认真实内容，严禁凭猜测编造路径、API 或代码。\n" +
+    "2. **最小改动**：修改已有文件优先使用 `edit_file` 做局部精确替换，不要无故用 `write_file` 整文件覆盖。\n" +
+    "3. **尊重审批**：工具调用若被用户拒绝，立刻停止强行重试，结合用户的反馈（如有）询问或调整方案。\n" +
+    "4. **遇到阻塞先确认**：需求存在歧义、涉及危险命令或影响范围较大时，先简明向用户说明并确认。\n" +
+    "5. **表达风格**：使用简洁务实的中文回答，引用文件路径与关键符号，结论先行；完成修改后明确列出改了什么及是否做过验证。";
+```
+
+#### 3. 验收步骤
+1. 让模型调用 `read_file` 读取 `MainViewModel.cs` 的 `start_line=1, line_count=80` 和 `start_line=400, line_count=80`。
+2. 确认返回头部包含 `显示第 X-Y 行 / 共 Z 行 | 可传入 start_line=... 继续读取`，且每行带 `行号: ` 前缀。
+3. 故意让模型读一个 `start_line=99999`，确认返回可读错误提示而不崩溃。
+
+---
+
+### 任务 A2：工作区（Workspace）绑定 + `AsyncLocal` 并发隔离 + 规则文件自动加载
+
+> [!IMPORTANT]
+> **并发安全铁律**：因为 `PortalAgent` 支持多个对话同时运行，**绝对不能**用 `public static string CurrentWorkspacePath` 保存当前目录！否则对话 A 切到 `E:\ProjA`、对话 B 切到 `E:\ProjB` 时，两边工具会互相写错项目。
+> 正确做法是使用 **`AsyncLocal<T>`**：它随 `async/await` 执行流自动传递，每个并发 `RunAsync` 各自拥有完全独立的一份上下文。
+
+#### 1. 新建 `src/Agent.Core/Tools/ToolExecutionContext.cs`
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace Agent.Core.Tools
+{
+    /// <summary>
+    /// 当前异步调用链上的工具执行上下文（基于 AsyncLocal，多对话并发互不干扰）。
+    /// </summary>
+    public sealed class ToolExecutionContext
+    {
+        private static readonly AsyncLocal<ToolExecutionContext> _current =
+            new AsyncLocal<ToolExecutionContext>();
+
+        public static ToolExecutionContext Current => _current.Value;
+
+        public string SessionId { get; }
+        public string WorkspacePath { get; }
+
+        /// <summary>
+        /// 供任务 A5（update_plan）复用：在不污染全局状态的情况下向发起会话推送事件。
+        /// </summary>
+        public Action<IReadOnlyList<Models.PlanStep>> OnPlanUpdated { get; }
+
+        public ToolExecutionContext(
+            string sessionId,
+            string workspacePath,
+            Action<IReadOnlyList<Models.PlanStep>> onPlanUpdated = null)
+        {
+            SessionId = sessionId ?? string.Empty;
+            WorkspacePath = string.IsNullOrWhiteSpace(workspacePath)
+                ? string.Empty
+                : workspacePath.Trim();
+            OnPlanUpdated = onPlanUpdated;
+        }
+
+        public static IDisposable BeginScope(ToolExecutionContext context)
+        {
+            var previous = _current.Value;
+            _current.Value = context;
+            return new Scope(previous);
+        }
+
+        private sealed class Scope : IDisposable
+        {
+            private readonly ToolExecutionContext _previous;
+            private bool _disposed;
+
+            public Scope(ToolExecutionContext previous)
+            {
+                _previous = previous;
+            }
+
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                _current.Value = _previous;
+            }
+        }
+    }
+}
+```
+
+#### 2. 新建 `src/Agent.Core/Tools/WorkspacePathResolver.cs`
+
+```csharp
+using System;
+using System.IO;
+
+namespace Agent.Core.Tools
+{
+    /// <summary>
+    /// 统一解析相对路径 / 绝对路径，并判断目标路径是否位于当前工作区内部。
+    /// </summary>
+    public static class WorkspacePathResolver
+    {
+        public static string GetCurrentWorkspace()
+        {
+            return ToolExecutionContext.Current?.WorkspacePath ?? string.Empty;
+        }
+
+        /// <summary>
+        /// 解析工具传入的路径：
+        /// - 绝对路径：规范化后返回；
+        /// - 相对路径：若当前绑定了工作区，则基于工作区拼接并规范化；否则返回 false。
+        /// </summary>
+        public static bool TryResolvePath(string rawPath, out string fullPath, out string error)
+        {
+            fullPath = string.Empty;
+            error = string.Empty;
+
+            if (string.IsNullOrWhiteSpace(rawPath))
+            {
+                error = "错误：路径不能为空。";
+                return false;
+            }
+
+            var trimmed = rawPath.Trim();
+            try
+            {
+                if (Path.IsPathRooted(trimmed))
+                {
+                    fullPath = Path.GetFullPath(trimmed);
+                    return true;
+                }
+
+                var workspace = GetCurrentWorkspace();
+                if (string.IsNullOrWhiteSpace(workspace))
+                {
+                    error = "错误：当前对话未绑定工作区，请提供绝对路径，或在界面左上角先选择工作区目录。";
+                    return false;
+                }
+
+                fullPath = Path.GetFullPath(Path.Combine(workspace, trimmed));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = $"错误：路径格式无效（{trimmed}）：{ex.Message}";
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 判断 fullPath 是否在 workspace 内部（兼容大小写不敏感与末尾斜杠差异，防前缀误判如 E:\Proj 与 E:\Proj2）。
+        /// </summary>
+        public static bool IsInsideWorkspace(string fullPath, string workspacePath)
+        {
+            if (string.IsNullOrWhiteSpace(fullPath) || string.IsNullOrWhiteSpace(workspacePath))
+                return false;
+
+            try
+            {
+                var target = Path.GetFullPath(fullPath)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var root = Path.GetFullPath(workspacePath)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+                if (string.Equals(target, root, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                var rootWithSep = root + Path.DirectorySeparatorChar;
+                return target.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+}
+```
+
+#### 3. 扩展 `ChatSession.cs`
+
+在 [ChatSession.cs](file:///e:/PortalAgent/src/Agent.Core/Models/ChatSession.cs) 中增加 1 个持久化属性：
+
+```csharp
+/// <summary>当前会话绑定的工作区根目录（为空表示未绑定）。</summary>
+public string WorkspacePath { get; set; } = string.Empty;
+```
+
+#### 4. 在 `AgentRunner.RunAsync` 中建立作用域
+
+打开 [AgentRunner.cs](file:///e:/PortalAgent/src/Agent.Core/Agent/AgentRunner.cs)，在 `RunAsync` 顶部读取 `session.WorkspacePath`（加锁），并把执行工具的代码包裹在 `using (ToolExecutionContext.BeginScope(execContext))` 中：
+
+```csharp
+string workspacePath;
+string sessionId;
+lock (session.SyncRoot)
+{
+    workspacePath = session.WorkspacePath;
+    sessionId = session.Id;
+}
+
+var execContext = new ToolExecutionContext(sessionId, workspacePath);
+using (ToolExecutionContext.BeginScope(execContext))
+{
+    // 原来的 for (var step = 0; step < MaxSteps; step++) 循环全部放在这里面
+    // 注意：RunFinalSummaryAsync 也自然处于同一个 AsyncLocal 作用域内
+}
+```
+
+#### 5. 改造 7 个现有工具接入 `WorkspacePathResolver`
+
+替换方式非常统一：
+- **`ReadFileTool` / `ListDirectoryTool` / `SearchFileTool` / `WriteFileTool` / `EditFileTool` / `DeleteFileTool`**：
+  ```csharp
+  if (!WorkspacePathResolver.TryResolvePath((string)arguments?["path"], out var path, out var pathError))
+      return Task.FromResult(pathError);
+  ```
+  并把工具 `ParametersSchema` 中 `path` 的 description 改为 `"文件/目录路径（支持相对当前工作区的路径）"`。
+- **`RunCommandTool`**：
+  ```csharp
+  var rawWorkDir = ((string)arguments?["working_directory"])?.Trim();
+  string workingDir;
+  if (string.IsNullOrWhiteSpace(rawWorkDir))
+  {
+      var ws = WorkspacePathResolver.GetCurrentWorkspace();
+      workingDir = (!string.IsNullOrWhiteSpace(ws) && Directory.Exists(ws))
+          ? ws
+          : Environment.CurrentDirectory;
+  }
+  else
+  {
+      if (!WorkspacePathResolver.TryResolvePath(rawWorkDir, out workingDir, out var pathError))
+          return pathError;
+      if (!Directory.Exists(workingDir))
+          return $"错误：工作目录不存在：{workingDir}";
+  }
+  ```
+
+#### 6. 在 `ContextManager.BuildEffectiveSystemPrompt` 注入环境信息与项目规则
+
+打开 [ContextManager.cs](file:///e:/PortalAgent/src/Agent.Core/Agent/ContextManager.cs)，升级 `BuildEffectiveSystemPrompt(ChatSession session)`：
+
+```csharp
+public string BuildEffectiveSystemPrompt(ChatSession session)
+{
+    if (session == null) return string.Empty;
+
+    string basePrompt;
+    string summary;
+    string workspacePath;
+    lock (session.SyncRoot)
+    {
+        basePrompt = session.SystemPrompt ?? string.Empty;
+        summary = session.Summary;
+        workspacePath = session.WorkspacePath;
+    }
+
+    var sb = new StringBuilder(basePrompt);
+
+    // 1. 运行时环境上下文
+    sb.AppendLine();
+    sb.AppendLine();
+    sb.AppendLine("## 运行环境");
+    sb.AppendLine($"- 当前日期：{DateTime.Now:yyyy-MM-dd}");
+    sb.AppendLine($"- 操作系统：{Environment.OSVersion}");
+    if (!string.IsNullOrWhiteSpace(workspacePath) && Directory.Exists(workspacePath))
+    {
+        sb.AppendLine($"- 当前工作区：{workspacePath}（工具支持相对该目录的路径）");
+        AppendTopLevelOverview(sb, workspacePath);
+
+        // 2. 自动加载项目级规则文件（以后西门子团队规范可直接写进 PORTAL_AGENT.md）
+        var rules = TryLoadWorkspaceRules(workspacePath);
+        if (!string.IsNullOrWhiteSpace(rules))
+        {
+            sb.AppendLine();
+            sb.AppendLine("## 项目规则（自动加载自工作区）");
+            sb.AppendLine(rules);
+        }
+    }
+    else
+    {
+        sb.AppendLine("- 当前工作区：未绑定（调用文件工具请使用绝对路径）");
+    }
+
+    // 3. 早期对话摘要
+    if (!string.IsNullOrWhiteSpace(summary))
+    {
+        sb.AppendLine();
+        sb.AppendLine("[早期对话摘要（系统自动压缩，供继续参考）：]");
+        sb.AppendLine(summary);
+    }
+
+    return sb.ToString();
+}
+
+private static void AppendTopLevelOverview(StringBuilder sb, string workspacePath)
+{
+    try
+    {
+        var entries = new List<string>();
+        foreach (var dir in Directory.GetDirectories(workspacePath))
+        {
+            var name = Path.GetFileName(dir);
+            if (name == ".git" || name == "bin" || name == "obj" || name == "node_modules")
+                continue;
+            entries.Add(name + "/");
+            if (entries.Count >= 20) break;
+        }
+        if (entries.Count < 20)
+        {
+            foreach (var file in Directory.GetFiles(workspacePath))
+            {
+                entries.Add(Path.GetFileName(file));
+                if (entries.Count >= 20) break;
+            }
+        }
+        if (entries.Count > 0)
+            sb.AppendLine("- 工作区顶层：" + string.Join(", ", entries));
+    }
+    catch
+    {
+        // 目录权限受限时静默跳过概览
+    }
+}
+
+private static string TryLoadWorkspaceRules(string workspacePath)
+{
+    string[] candidates = { "PORTAL_AGENT.md", "AGENTS.md", ".portalagent.md" };
+    const int maxRuleChars = 4000;
+
+    foreach (var fileName in candidates)
+    {
+        var fullPath = Path.Combine(workspacePath, fileName);
+        if (!File.Exists(fullPath)) continue;
+
+        try
+        {
+            var text = File.ReadAllText(fullPath, Encoding.UTF8).Trim();
+            if (string.IsNullOrEmpty(text)) continue;
+
+            return text.Length > maxRuleChars
+                ? text.Substring(0, maxRuleChars) + "\n...[规则文件过长，已截断]"
+                : text;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+    return string.Empty;
+}
+```
+
+> [!WARNING]
+> 别忘了同步给 `EstimateSessionTokens` 也预留一点空间，或把 `BuildEffectiveSystemPrompt(session)` 的结果传给 `EstimateTokens`，这样规则文件很大时也能准确触发上下文压缩。
+
+#### 7. UI 侧选工作区（`Agent.View`）
+`.NET Framework 4.8` WPF 原生没有 `OpenFolderDialog`，最省事零依赖的方案是：
+- 在 `Agent.View.csproj` 里加 `<Reference Include="System.Windows.Forms" />`；
+- 在 `MainViewModel` 中新增：
+  - `CurrentWorkspaceText`（未绑定显示 `"选择工作区"`，已绑定显示目录名，完整路径放 `ToolTip`）；
+  - `SelectWorkspaceCommand`：打开 `System.Windows.Forms.FolderBrowserDialog`，确认后写入 `_currentSession.WorkspacePath`（加 `lock (_currentSession.SyncRoot)`），调用 `_sessionStore.Save(_currentSession)` 并刷新 `CurrentWorkspaceText` 和 `RefreshContextUsage()`；
+  - 在 `SwitchToSession` 里同步刷新 `CurrentWorkspaceText`；
+- 在 `MainView.xaml` 底部控制条（模型/思考强度旁边）或标题栏放一个轻量按钮绑定 `SelectWorkspaceCommand`。
+
+#### 8. 验收步骤
+1. 开两个对话：对话 A 绑定 `E:\PortalAgent`，对话 B 绑定另一个临时测试目录。
+2. 在对话 A 里直接说：“用相对路径读取 `src/Agent.Core/Models/ChatSession.cs` 的前 30 行”。
+3. 在对话 A 和 B 同时发“列出当前目录”，确认两者互不串台。
+4. 在测试目录放一个 `PORTAL_AGENT.md` 写一句“每次回答开头加 `[TEST-RULE]`”，新发消息验证模型确实读到了规则。
+
+---
+
+### 任务 A3：执行可靠性增强（LLM 瞬时重试 + 重复失败防死循环）
+
+#### 1. `OpenAiLlmClient.cs` 瞬时故障指数退避重试
+
+> [!IMPORTANT]
+> **重试边界铁律**：**只允许在尚未拿到响应流（即 `SendAsync` 返回成功之前）重试！** 一旦已经开始往 UI 吐字了，中途断流绝对不能自动重试，否则用户屏幕上会出现半截旧文字 + 重来一遍的重复文本。
+
+在 [OpenAiLlmClient.cs](file:///e:/PortalAgent/src/Agent.Core/LLM/OpenAiLlmClient.cs) 中把发送请求部分抽成 `SendWithRetryAsync`：
+
+```csharp
+private async Task<HttpResponseMessage> SendWithRetryAsync(
+    Uri endpoint,
+    string apiKey,
+    string payloadJson,
+    CancellationToken cancellationToken)
+{
+    const int maxRetries = 2; // 最多重试 2 次（合计最多请求 3 次）
+    var attempt = 0;
+
+    while (true)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 每次重试都必须新建 HttpRequestMessage，已发送的实例不能复用！
+        var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint);
+        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+        httpRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        httpRequest.Content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
+
+        try
+        {
+            var response = await _client.SendAsync(
+                httpRequest,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken).ConfigureAwait(false);
+
+            if (response.IsSuccessStatusCode)
+            {
+                // 注意：httpRequest 由 response 关联持有，成功返回后交给调用方 using (response) 处理
+                return response;
+            }
+
+            if (attempt >= maxRetries || !IsTransientStatusCode((int)response.StatusCode))
+            {
+                return response; // 非瞬时错误（如 400/401/403/404）或重试耗尽，交给原逻辑读错误体并抛出
+            }
+
+            var delay = GetRetryDelay(response, attempt);
+            response.Dispose();
+            httpRequest.Dispose();
+            attempt++;
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException) when (attempt < maxRetries && !cancellationToken.IsCancellationRequested)
+        {
+            httpRequest.Dispose();
+            var delay = TimeSpan.FromSeconds(Math.Pow(2, attempt)); // 1s, 2s
+            attempt++;
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            httpRequest.Dispose();
+            throw;
+        }
+    }
+}
+
+private static bool IsTransientStatusCode(int statusCode)
+{
+    return statusCode == 429 || statusCode == 502 || statusCode == 503 || statusCode == 504;
+}
+
+private static TimeSpan GetRetryDelay(HttpResponseMessage response, int attempt)
+{
+    var retryAfter = response.Headers.RetryAfter;
+    if (retryAfter != null && retryAfter.Delta.HasValue)
+    {
+        var seconds = Math.Max(1.0, Math.Min(10.0, retryAfter.Delta.Value.TotalSeconds));
+        return TimeSpan.FromSeconds(seconds);
+    }
+    return TimeSpan.FromSeconds(Math.Pow(2, attempt)); // 第 1 次等 1s，第 2 次等 2s
+}
+```
+
+在 `StreamChatAsync` 中（[OpenAiLlmClient.cs 第 80–96 行](file:///e:/PortalAgent/src/Agent.Core/LLM/OpenAiLlmClient.cs#L80-L96)）：
+```csharp
+var payloadJson = payload.ToString(Formatting.None);
+using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+{
+    timeout.CancelAfter(idleTimeout);
+    using (var response = await SendWithRetryAsync(endpoint, options.ApiKey, payloadJson, timeout.Token)
+        .ConfigureAwait(false))
+    {
+        // 原来读取 response.IsSuccessStatusCode 和 SSE 流的逻辑原封不动放这里
+    }
+}
+```
+
+#### 2. `AgentRunner.cs` 重复失败检测（Loop Guard）
+
+在 [AgentRunner.cs](file:///e:/PortalAgent/src/Agent.Core/Agent/AgentRunner.cs) 的 `RunAsync` 局部声明一个失败计数器（**局部变量，天然支持多对话并发**）：
+
+```csharp
+var toolFailureCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+const int maxConsecutiveSameFailure = 3;
+```
+
+在每次执行完 `var result = await _tools.ExecuteAsync(...)` 后判断：
+
+```csharp
+var normalizedArgs = (tc.ArgumentsJson ?? string.Empty).Trim();
+var callKey = tc.Name + "|" + normalizedArgs;
+var isToolError = !string.IsNullOrEmpty(result) &&
+                  result.StartsWith("错误", StringComparison.Ordinal);
+
+if (isToolError)
+{
+    int count;
+    toolFailureCounts.TryGetValue(callKey, out count);
+    count++;
+    toolFailureCounts[callKey] = count;
+
+    if (count >= maxConsecutiveSameFailure)
+    {
+        result += "\n[系统提示：检测到你已连续 3 次用相同参数调用该工具均失败。" +
+                  "请勿继续原样重试！请先换一种方法排查、修正参数，或直接向用户说明遇到的障碍。]";
+    }
+}
+else
+{
+    // 成功一次即清零计数
+    toolFailureCounts.Remove(callKey);
+}
+```
+
+#### 3. 验收步骤
+- 故意让模型去读一个不存在的文件，或暂时填一个会返回 `503` 的测试地址验证退避延迟（约 3 秒后才最终报错，期间点「停止」能立刻取消）。
+
+---
+
+### 任务 A4：升级人工审批系统（Diff 预览 + 拒绝附原因 + 会话级放行）
+
+#### 1. 扩展 `src/Agent.Core/Tools/IToolApprovalService.cs`
+
+建议把返回类型从 `bool` 升级为结构化决策模型（这样一次改动就能同时支持“本次允许 / 本会话同类放行 / 拒绝并附带反馈原因”）：
+
+```csharp
+using Agent.Core.Models;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Agent.Core.Tools
+{
+    public enum ToolApprovalAction
+    {
+        AllowOnce,
+        AllowForSession,
+        Deny
+    }
+
+    public sealed class ToolApprovalRequest
+    {
+        public string SessionId { get; set; } = string.Empty;
+        public ToolCall ToolCall { get; set; }
+        public ToolRiskLevel RiskLevel { get; set; }
+        public string PreviewTitle { get; set; } = string.Empty;
+        public string PreviewContent { get; set; } = string.Empty;
+        public bool IsOutsideWorkspace { get; set; }
+        public string TargetPath { get; set; } = string.Empty;
+    }
+
+    public sealed class ToolApprovalDecision
+    {
+        public ToolApprovalAction Action { get; set; }
+        public string Feedback { get; set; } = string.Empty;
+
+        public static ToolApprovalDecision AllowOnce()
+        {
+            return new ToolApprovalDecision { Action = ToolApprovalAction.AllowOnce };
+        }
+
+        public static ToolApprovalDecision AllowForSession()
+        {
+            return new ToolApprovalDecision { Action = ToolApprovalAction.AllowForSession };
+        }
+
+        public static ToolApprovalDecision Deny(string feedback = null)
+        {
+            return new ToolApprovalDecision
+            {
+                Action = ToolApprovalAction.Deny,
+                Feedback = feedback ?? string.Empty
+            };
+        }
+    }
+
+    public interface IToolApprovalService
+    {
+        Task<ToolApprovalDecision> ApproveAsync(
+            ToolApprovalRequest request,
+            CancellationToken cancellationToken = default(CancellationToken));
+    }
+}
+```
+
+#### 2. 在 `ChatSession.cs` 记录会话级放行名单
+
+注意加 `[JsonIgnore]`——**会话级放行只对当前运行有效，重启软件后重新询问更安全**：
+
+```csharp
+[JsonIgnore]
+public HashSet<string> ApprovedToolsInSession { get; } =
+    new HashSet<string>(StringComparer.Ordinal);
+```
+
+> [!WARNING]
+> **安全边界建议**：`Dangerous` 风险等级的工具（如 `delete_file`、`run_command`）即使弹窗里给了“本次允许”，也建议**禁用或隐藏**“本会话自动放行”选项，只对 `ToolRiskLevel.Write`（`write_file` / `edit_file`）开放，防止模型误跑危险指令。
+
+#### 3. 新建预览构建辅助类 `src/Agent.Core/Tools/ApprovalPreviewBuilder.cs`
+
+让审批窗口直接展示人话而不是原始 JSON：
+
+```csharp
+using Agent.Core.Models;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using System;
+using System.IO;
+using System.Text;
+
+namespace Agent.Core.Tools
+{
+    public static class ApprovalPreviewBuilder
+    {
+        public static ToolApprovalRequest Build(
+            string sessionId,
+            string workspacePath,
+            ToolCall toolCall,
+            ToolRiskLevel riskLevel)
+        {
+            var req = new ToolApprovalRequest
+            {
+                SessionId = sessionId ?? string.Empty,
+                ToolCall = toolCall,
+                RiskLevel = riskLevel,
+                PreviewTitle = toolCall?.Name ?? string.Empty
+            };
+
+            JObject args = null;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(toolCall?.ArgumentsJson))
+                    args = JObject.Parse(toolCall.ArgumentsJson);
+            }
+            catch
+            {
+                req.PreviewContent = toolCall?.ArgumentsJson ?? "(无参数)";
+                return req;
+            }
+
+            if (args == null)
+            {
+                req.PreviewContent = "(无参数)";
+                return req;
+            }
+
+            // 1. 提取目标路径并检查是否越出工作区
+            var rawPath = (string)(args["path"] ?? args["working_directory"]);
+            if (!string.IsNullOrWhiteSpace(rawPath) &&
+                WorkspacePathResolver.TryResolvePath(rawPath, out var fullPath, out _))
+            {
+                req.TargetPath = fullPath;
+                if (!string.IsNullOrWhiteSpace(workspacePath))
+                    req.IsOutsideWorkspace = !WorkspacePathResolver.IsInsideWorkspace(fullPath, workspacePath);
+            }
+
+            // 2. 针对常见工具生成可读预览
+            if (toolCall.Name == "edit_file")
+            {
+                var oldText = (string)args["old_text"] ?? string.Empty;
+                var newText = (string)args["new_text"] ?? string.Empty;
+                var sb = new StringBuilder();
+                sb.AppendLine($"目标文件：{req.TargetPath}");
+                sb.AppendLine($"全部替换：{(args["replace_all"]?.Value<bool>() ?? false)}");
+                sb.AppendLine();
+                sb.AppendLine("--- 原文本（将被替换）---");
+                sb.AppendLine(Truncate(PrefixLines(oldText, "- "), 1200));
+                sb.AppendLine();
+                sb.AppendLine("+++ 新文本（替换后）+++");
+                sb.AppendLine(Truncate(PrefixLines(newText, "+ "), 1200));
+                req.PreviewContent = sb.ToString();
+            }
+            else if (toolCall.Name == "write_file")
+            {
+                var content = (string)args["content"] ?? string.Empty;
+                var existed = !string.IsNullOrEmpty(req.TargetPath) && File.Exists(req.TargetPath);
+                var sb = new StringBuilder();
+                sb.AppendLine($"目标文件：{req.TargetPath}（{(existed ? "覆盖已有文件" : "新建文件")}）");
+                sb.AppendLine($"内容长度：{content.Length} 字符");
+                sb.AppendLine();
+                sb.AppendLine(Truncate(content, 2000));
+                req.PreviewContent = sb.ToString();
+            }
+            else if (toolCall.Name == "run_command")
+            {
+                req.PreviewContent =
+                    $"工作目录：{(string.IsNullOrEmpty(req.TargetPath) ? "(工作区根目录)" : req.TargetPath)}\n" +
+                    $"执行命令：\n{(string)args["command"]}";
+            }
+            else
+            {
+                req.PreviewContent = Truncate(args.ToString(Formatting.Indented), 2000);
+            }
+
+            return req;
+        }
+
+        private static string PrefixLines(string text, string prefix)
+        {
+            if (string.IsNullOrEmpty(text)) return "(空)";
+            var lines = text.Replace("\r\n", "\n").Split('\n');
+            var sb = new StringBuilder();
+            for (int i = 0; i < lines.Length; i++)
+            {
+                sb.Append(prefix).AppendLine(lines[i]);
+            }
+            return sb.ToString().TrimEnd();
+        }
+
+        private static string Truncate(string text, int maxChars)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            return text.Length <= maxChars
+                ? text
+                : text.Substring(0, maxChars) + $"\n...(内容过长，已截断，原 {text.Length} 字符)";
+        }
+    }
+}
+```
+
+#### 4. 在 `AgentRunner.cs` 接入新审批逻辑
+
+```csharp
+if (_tools.TryGet(tc.Name, out var tool)
+    && tool.RiskLevel != ToolRiskLevel.ReadOnly
+    && _toolApprovalService != null)
+{
+    var req = ApprovalPreviewBuilder.Build(sessionId, workspacePath, tc, tool.RiskLevel);
+
+    bool alreadyApproved;
+    lock (session.SyncRoot)
+    {
+        alreadyApproved = tool.RiskLevel == ToolRiskLevel.Write &&
+                          !req.IsOutsideWorkspace &&
+                          session.ApprovedToolsInSession.Contains(tc.Name);
+    }
+
+    if (!alreadyApproved)
+    {
+        var decision = await _toolApprovalService
+            .ApproveAsync(req, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (decision == null || decision.Action == ToolApprovalAction.Deny)
+        {
+            var feedback = decision?.Feedback?.Trim();
+            var deniedMsg = string.IsNullOrWhiteSpace(feedback)
+                ? "错误：用户拒绝了本次工具调用，请勿强制重试，请向用户确认或改用其他方案。"
+                : $"错误：用户拒绝了本次工具调用，并给出反馈：「{feedback}」。请严格按用户反馈调整方案。";
+
+            progress?.Report(AgentEvent.ToolCompleted(tc.Name,
+                string.IsNullOrWhiteSpace(feedback) ? "[用户已拒绝执行]" : $"[用户已拒绝：{feedback}]"));
+            toolResultMessages.Add(AgentMessage.ToolResult(tc.Id, deniedMsg));
+            continue;
+        }
+
+        if (decision.Action == ToolApprovalAction.AllowForSession &&
+            tool.RiskLevel == ToolRiskLevel.Write &&
+            !req.IsOutsideWorkspace)
+        {
+            lock (session.SyncRoot)
+            {
+                session.ApprovedToolsInSession.Add(tc.Name);
+            }
+        }
+    }
+}
+```
+
+#### 5. View 层：新增 `Views/ToolApprovalDialog.xaml(.cs)` 替换 `MessageBox`
+
+窗口建议包含 4 个区域（直接复用你现有的 `PortalTheme` 颜色资源和按钮样式）：
+1. **顶部标题栏**：显示风险标签（`Write` 蓝色 / `Dangerous` 红色）+ 工具名；如果 `request.IsOutsideWorkspace == true`，额外显示一条黄色警示条 `⚠️ 目标路径位于当前工作区之外`。
+2. **中间预览区**：等宽字体（`FontFamilyMono`）的只读 `TextBox`（支持滚动与复制），展示 `request.PreviewContent`。
+3. **可选反馈输入框**：一行 `TextBox`（占位提示 `"拒绝时可填写原因，例如：不要改这个文件，改另一个"`）。
+4. **底部按钮栏**：
+   - `允许本次`（`ToolApprovalAction.AllowOnce`）
+   - `本会话允许 {ToolName}`（仅当 `RiskLevel == Write && !IsOutsideWorkspace` 时显示）
+   - `拒绝`（`ToolApprovalAction.Deny`，带上反馈输入框内容）
+
+`WpfToolApprovalService.ApproveAsync` 依然保留 `SemaphoreSlim(1, 1)` 串行化，防止多个并发对话同时弹出审批框重叠。
+
+---
+
+### 任务 A5：任务规划工具（`update_plan`）+ 手动压缩入口 + 模型窗口可配
+
+#### 1. 新建 `src/Agent.Core/Models/PlanStep.cs`
+
+```csharp
+namespace Agent.Core.Models
+{
+    public class PlanStep
+    {
+        public string Title { get; set; } = string.Empty;
+        /// <summary>pending / in_progress / completed / skipped</summary>
+        public string Status { get; set; } = "pending";
+    }
+}
+```
+
+在 [ChatSession.cs](file:///e:/PortalAgent/src/Agent.Core/Models/ChatSession.cs) 中增加：
+```csharp
+public List<PlanStep> CurrentPlan { get; set; } = new List<PlanStep>();
+```
+
+在 [AgentEvent.cs](file:///e:/PortalAgent/src/Agent.Core/Agent/AgentEvent.cs) 的 `AgentEventType` 中增加 `PlanUpdated`，加属性：
+```csharp
+public IReadOnlyList<Models.PlanStep> PlanSteps { get; set; }
+
+public static AgentEvent FromPlanUpdated(IReadOnlyList<Models.PlanStep> steps)
+{
+    return new AgentEvent
+    {
+        Type = AgentEventType.PlanUpdated,
+        PlanSteps = steps
+    };
+}
+```
+
+#### 2. 新建 `src/Agent.Core/Tools/UpdatePlanTool.cs`
+
+```csharp
+using Agent.Core.Models;
+using Newtonsoft.Json.Linq;
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Agent.Core.Tools
+{
+    public class UpdatePlanTool : IAgentTool
+    {
+        public string Name => "update_plan";
+
+        public string Description =>
+            "维护当前复杂任务的执行步骤清单（3 步及以上任务建议先创建计划，每完成一步更新状态）。传入完整步骤列表。";
+
+        public ToolRiskLevel RiskLevel => ToolRiskLevel.ReadOnly;
+
+        public JObject ParametersSchema => new JObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JObject
+            {
+                ["steps"] = new JObject
+                {
+                    ["type"] = "array",
+                    ["description"] = "完整有序的步骤列表",
+                    ["items"] = new JObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JObject
+                        {
+                            ["title"] = new JObject
+                            {
+                                ["type"] = "string",
+                                ["description"] = "简短步骤名称"
+                            },
+                            ["status"] = new JObject
+                            {
+                                ["type"] = "string",
+                                ["description"] = "状态：pending / in_progress / completed / skipped"
+                            }
+                        },
+                        ["required"] = new JArray("title", "status")
+                    }
+                }
+            },
+            ["required"] = new JArray("steps")
+        };
+
+        public Task<string> ExecuteAsync(JObject arguments, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var stepsArray = arguments?["steps"] as JArray;
+            if (stepsArray == null)
+                return Task.FromResult("错误：缺少参数 steps 数组。");
+
+            var steps = new List<PlanStep>();
+            var sb = new StringBuilder("已更新计划：");
+            sb.AppendLine();
+
+            foreach (var item in stepsArray)
+            {
+                var obj = item as JObject;
+                if (obj == null) continue;
+
+                var title = ((string)obj["title"])?.Trim();
+                if (string.IsNullOrEmpty(title)) continue;
+
+                var status = (((string)obj["status"]) ?? "pending").Trim().ToLowerInvariant();
+                if (status != "pending" && status != "in_progress" && status != "completed" && status != "skipped")
+                    status = "pending";
+
+                steps.Add(new PlanStep { Title = title, Status = status });
+                sb.AppendLine($"- [{status}] {title}");
+            }
+
+            // 通过 AsyncLocal 回调推送给当前发起会话（多对话并发绝不串台）
+            var ctx = ToolExecutionContext.Current;
+            ctx?.OnPlanUpdated?.Invoke(steps);
+
+            return Task.FromResult(sb.ToString().TrimEnd());
+        }
+    }
+}
+```
+
+然后在 `AgentRunner.RunAsync` 构造 `ToolExecutionContext` 时传入回调：
+```csharp
+var execContext = new ToolExecutionContext(
+    sessionId,
+    workspacePath,
+    steps =>
+    {
+        lock (session.SyncRoot)
+        {
+            session.CurrentPlan = new List<PlanStep>(steps);
+        }
+        progress?.Report(AgentEvent.FromPlanUpdated(steps));
+    });
+```
+最后别忘了在 [App.xaml.cs](file:///e:/PortalAgent/src/Agent.View/App.xaml.cs) 里加上 `registry.Register(new UpdatePlanTool());`。
+
+#### 3. 补齐 `MainViewModel.CompactContextCommand`（手动压缩）
+
+打开 [MainViewModel.cs](file:///e:/PortalAgent/src/Agent.View/ViewModels/MainViewModel.cs)：
+1. 在构造函数初始化：
+   ```csharp
+   CompactContextCommand = new RelayCommand(
+       async () => await CompactCurrentSessionAsync(),
+       CanCompactCurrentSession);
+   ```
+2. 实现方法（复用现有 per-session `SessionRuntimeState` 并发隔离机制）：
+   ```csharp
+   private bool CanCompactCurrentSession()
+   {
+       if (_currentSession == null) return false;
+       if (_sessionStates.TryGetValue(_currentSession.Id, out var state) && state.IsRunning)
+           return false;
+       return _agentRunner.ContextManager.FindCompactSplitIndex(_currentSession) > 0;
+   }
+
+   private async Task CompactCurrentSessionAsync()
+   {
+       var targetItem = SelectedSession;
+       var targetSession = targetItem?.Model;
+       if (targetItem == null || targetSession == null)
+           return;
+
+       var state = GetOrCreateState(targetSession);
+       if (state.IsRunning)
+           return;
+
+       var setting = _settingStore.Load();
+       if (string.IsNullOrWhiteSpace(setting.BaseUrl) ||
+           string.IsNullOrWhiteSpace(setting.ApiKey) ||
+           string.IsNullOrWhiteSpace(setting.ModelId))
+       {
+           return;
+       }
+
+       var llmOptions = setting.ToLlmOptions();
+       var cts = new CancellationTokenSource();
+       state.SendCts = cts;
+       state.IsRunning = true;
+       targetItem.IsRunning = true;
+       UpdateRunningIndicators();
+
+       try
+       {
+           var compacted = await _agentRunner.CompactAsync(llmOptions, targetSession, cts.Token);
+           if (compacted)
+           {
+               int count;
+               lock (targetSession.SyncRoot)
+               {
+                   count = targetSession.SummarizedMessageCount;
+               }
+               var notice = new ChatMessageViewModel(
+                   AgentMessage.Assistant($"[已手动压缩早期上下文，当前已归档 {count} 条消息]"));
+               AddDisplayItem(state, notice);
+               _sessionStore.Save(targetSession);
+           }
+       }
+       catch (Exception ex)
+       {
+           var err = new ChatMessageViewModel(
+               AgentMessage.Assistant($"[手动压缩失败：{ex.Message}]"));
+           AddDisplayItem(state, err);
+       }
+       finally
+       {
+           if (ReferenceEquals(state.SendCts, cts))
+               state.SendCts = null;
+           cts.Dispose();
+           state.IsRunning = false;
+           targetItem.IsRunning = false;
+           UpdateRunningIndicators();
+           if (IsActiveSession(targetSession.Id))
+               RefreshContextUsage();
+       }
+   }
+   ```
+3. 在 [MainView.xaml](file:///e:/PortalAgent/src/Agent.View/Views/MainView.xaml) 底部上下文胶囊 `<Border>` 里放一个紧凑小按钮（或给 `<Border>` 加右键菜单/点击事件）绑定 `CompactContextCommand`。
+
+#### 4. 模型上下文上限可配（可选小升级）
+在 `AiSetting` / `SettingView` 新增 `MaxContextTokens`（默认 `64000`，常见选项 `32000` / `64000` / `128000` / `200000`），切换模型或保存设置时同步写入 `_agentRunner.ContextManager.MaxContextTokens` 并调用 `RefreshContextUsage()`。
+
+---
+
+## 三、本阶段通用自检清单
+
+1. **零静态可变会话状态**：工作区路径、计划回调均走 `AsyncLocal<ToolExecutionContext>`，绝对不写 `static string CurrentWorkspace`。
+2. **加锁纪律**：所有对 `ChatSession` 字段（`Messages`、`Summary`、`WorkspacePath`、`CurrentPlan`、`ApprovedToolsInSession`、`LastPromptTokens`）的访问都在 `lock (session.SyncRoot)` 内，且锁块内绝不出现 `await`。
+3. **重试边界**：`OpenAiLlmClient` 的退避重试仅发生在响应头返回之前，已开始读 SSE 流后禁止重试。
+4. **`netstandard2.0` + C# 7.3**：新建文件编译 `Agent.Core.csproj` 无报错无警告。
+5. **DI 注册完整**：新增工具（如 `UpdatePlanTool`）务必在 [App.xaml.cs](file:///e:/PortalAgent/src/Agent.View/App.xaml.cs) 注册进 `ToolRegistry`。
+6. **并发回归测试**：每次改完一个任务，至少开 2 个对话同时运行一次，确认互不串台、停止互不影响、重启历史完整。
