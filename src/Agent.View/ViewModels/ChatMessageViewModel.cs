@@ -17,6 +17,19 @@ namespace Agent.View.ViewModels
         public bool IsUser => _message.Role == AgentRole.User;
         public override DateTime SendAt => _message.Timestamp;
 
+        private bool _isStreaming;
+        public bool IsStreaming
+        {
+            get => _isStreaming;
+            set
+            {
+                if (_isStreaming == value)
+                    return;
+                _isStreaming = value;
+                OnPropertyChanged(nameof(IsStreaming));
+            }
+        }
+
         public string Message
         {
             get => _message.Content;

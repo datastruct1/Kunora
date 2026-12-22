@@ -16,7 +16,6 @@ namespace Agent.View.Views
     /// </summary>
     public partial class MainView : PortalWindow
     {
-        private bool _autoScrollToBottom = true;
         private MainViewModel _attachedVm;
         private Point _settingsAnchorOrigin = new Point(0.92, 0.0);
         private double _settingsAnchorOffsetY = -18.0;
@@ -230,6 +229,8 @@ namespace Agent.View.Views
                 SettingsPage.Visibility = Visibility.Visible;
                 SettingsPage.IsHitTestVisible = true;
                 ChatPage.IsHitTestVisible = false;
+                // 避免 WebView2 原生窗口句柄遮挡设置页（WPF Airspace 问题）
+                ChatWebHost.Visibility = Visibility.Hidden;
 
                 var chatScaleDown = new DoubleAnimation(1.0, 0.955, TimeSpan.FromMilliseconds(260)) { EasingFunction = expandEase };
                 var chatFadeOut = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = expandEase };
@@ -272,7 +273,10 @@ namespace Agent.View.Views
                 settingsFadeOut.Completed += (s, e) =>
                 {
                     if (generation == _transitionGeneration && (_attachedVm == null || !_attachedVm.IsSettingsOpen))
+                    {
                         SettingsPage.Visibility = Visibility.Collapsed;
+                        ChatWebHost.Visibility = Visibility.Visible;
+                    }
                 };
 
                 var chatScaleUp = new DoubleAnimation(ChatPageScale.ScaleX, 1.0, TimeSpan.FromMilliseconds(280)) { EasingFunction = collapseEase };
@@ -286,23 +290,6 @@ namespace Agent.View.Views
                 ChatPageScale.BeginAnimation(ScaleTransform.ScaleXProperty, chatScaleUp);
                 ChatPageScale.BeginAnimation(ScaleTransform.ScaleYProperty, chatScaleUp);
                 ChatPage.BeginAnimation(OpacityProperty, chatFadeIn);
-            }
-        }
-
-        private void ChatScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
-        {
-            if (!(e.OriginalSource is ScrollViewer scrollViewer))
-                return;
-
-            // 用户手动滚动时，判断是否仍停留在底部附近
-            if (e.ExtentHeightChange == 0)
-            {
-                _autoScrollToBottom = scrollViewer.VerticalOffset >= scrollViewer.ScrollableHeight - 24;
-            }
-            // 内容流式增长且未手动向上翻阅时，自动贴底跟随
-            else if (_autoScrollToBottom)
-            {
-                scrollViewer.ScrollToEnd();
             }
         }
     }

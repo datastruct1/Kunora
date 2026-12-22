@@ -1,6 +1,7 @@
 using Agent.Core.Models;
 using Newtonsoft.Json;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,6 +11,8 @@ namespace Agent.Core.Storage
     public sealed class JsonSessionStore : ISessionStore
     {
         private readonly string _sessionsDir;
+        private readonly ConcurrentDictionary<string, object> _fileLocks =
+            new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
 
         public JsonSessionStore()
         {
@@ -26,11 +29,41 @@ namespace Agent.Core.Storage
                 throw new ArgumentNullException(nameof(session));
 
             Directory.CreateDirectory(_sessionsDir);
-            session.UpdatedAt = DateTime.Now;
 
-            var filePath = GetPath(session.Id);
-            var json = JsonConvert.SerializeObject(session, Formatting.Indented);
-            File.WriteAllText(filePath, json);
+            string json;
+            string sessionId;
+            lock (session.SyncRoot)
+            {
+                session.UpdatedAt = DateTime.Now;
+                sessionId = session.Id;
+                json = JsonConvert.SerializeObject(session, Formatting.Indented);
+            }
+
+            var filePath = GetPath(sessionId);
+            var fileLock = _fileLocks.GetOrAdd(sessionId, _ => new object());
+            lock (fileLock)
+            {
+                var tempPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.WriteAllText(tempPath, json);
+                    File.Copy(tempPath, filePath, true);
+                }
+                finally
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        try
+                        {
+                            File.Delete(tempPath);
+                        }
+                        catch
+                        {
+                            // 忽略临时文件清理失败
+                        }
+                    }
+                }
+            }
         }
 
         public ChatSession LoadLatest()
@@ -69,9 +102,14 @@ namespace Agent.Core.Storage
             if (string.IsNullOrWhiteSpace(sessionId))
                 return;
 
-            var filePath = GetPath(sessionId);
-            if (File.Exists(filePath))
-                File.Delete(filePath);
+            var fileLock = _fileLocks.GetOrAdd(sessionId, _ => new object());
+            lock (fileLock)
+            {
+                var filePath = GetPath(sessionId);
+                if (File.Exists(filePath))
+                    File.Delete(filePath);
+            }
+            _fileLocks.TryRemove(sessionId, out _);
         }
 
         private string GetPath(string sessionId)

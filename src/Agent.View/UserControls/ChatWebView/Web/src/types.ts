@@ -1,0 +1,65 @@
+export type ChatItemKind = 'user' | 'assistant' | 'thinking' | 'tool';
+
+export interface ChatItem {
+  id: string;
+  kind: ChatItemKind;
+  time: string;
+  content?: string;
+  isStreaming?: boolean;
+  isThinking?: boolean;
+  toolName?: string;
+  argumentsJson?: string;
+  result?: string;
+  isRunning?: boolean;
+  isError?: boolean;
+}
+
+export interface ThemeTokens {
+  isDark: boolean;
+  bgCanvas: string;
+  bgSurface: string;
+  bgSecondary: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  accent: string;
+  accentSoft: string;
+  accentBorder: string;
+  accentText: string;
+  border: string;
+  borderDefault: string;
+  userBg: string;
+  userBorder: string;
+  codeBg: string;
+  codeHeader: string;
+  codeBorder: string;
+  inlineCodeBg: string;
+  inlineCodeText: string;
+  success: string;
+  warning: string;
+  danger: string;
+  fontBase: string;
+  fontMono: string;
+  radiusSm: string;
+  radiusMd: string;
+}
+
+export type HostMessage =
+  | { type: 'theme'; theme: ThemeTokens }
+  | { type: 'setModel'; modelName: string }
+  | { type: 'setItems'; sessionId: string; items: ChatItem[] }
+  | { type: 'upsertItem'; sessionId: string; item: ChatItem }
+  | { type: 'appendDelta'; sessionId: string; id: string; field: 'content' | 'reasoning'; delta: string }
+  | { type: 'removeItem'; sessionId: string; id: string };
+
+declare global {
+  interface Window {
+    chrome?: {
+      webview?: {
+        postMessage(message: unknown): void;
+        addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+        removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+      };
+    };
+  }
+}

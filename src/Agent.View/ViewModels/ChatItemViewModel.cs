@@ -8,6 +8,7 @@ namespace Agent.View.ViewModels
     /// </summary>
     public abstract class ChatItemViewModel : OnProperty
     {
+        public string Id { get; } = Guid.NewGuid().ToString("N");
         public virtual DateTime SendAt { get; protected set; } = DateTime.Now;
     }
 }

@@ -107,15 +107,13 @@ namespace Agent.View.ViewModels
     {
         private readonly ILlmClient _llm;
         private readonly AiSettingStore _store;
-        private readonly IViewService _view;
         private bool _isGetting;
         private bool _isSwitchingProvider;
 
-        public SettingViewModel(ILlmClient llm, AiSettingStore store, IViewService view)
+        public SettingViewModel(ILlmClient llm, AiSettingStore store)
         {
             _llm = llm ?? throw new ArgumentNullException(nameof(llm));
             _store = store ?? throw new ArgumentNullException(nameof(store));
-            _view = view;
 
             GetModelsCommand = new RelayCommand(async () => await GetModelsAsync(), () => !_isGetting);
             SaveCommand = new RelayCommand(Save);

@@ -13,9 +13,13 @@ namespace Agent.Core.Agent
         public double AutoCompactRatio { get; set; } = 0.75;    // 达到 75% 时触发自动压缩（任务 2 使用）
         public int KeepRecentMessages { get; set; } = 10;       // 压缩时至少保留最近 N 条（任务 2 使用）
 
-        private int GetStartIndex(ChatSession session)
+        public int GetStartIndex(ChatSession session)
         {
-            return session.SummarizedMessageCount = Math.Clamp(0, session.Messages.Count);
+            if (session == null) return 0;
+            lock (session.SyncRoot)
+            {
+                return session.SummarizedMessageCount = Math.Max(0, Math.Min(session.SummarizedMessageCount, session.Messages.Count));
+            }
         }
 
         public int EstimateTokens(string text)
@@ -57,49 +61,100 @@ namespace Agent.Core.Agent
         public int EstimateSessionTokens(ChatSession session)
         {
             if (session is null) return 0;
-            var startIndex = GetStartIndex(session);
-            var total = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
-            for (int i = startIndex; i < session.Messages.Count; i++)
+            lock (session.SyncRoot)
             {
-                var message = session.Messages;
-                if (message[i] != null)
+                var startIndex = GetStartIndex(session);
+                var total = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
+                for (int i = startIndex; i < session.Messages.Count; i++)
                 {
-                    total += EstimateMessageTokens(message[i]);
+                    var message = session.Messages;
+                    if (message[i] != null)
+                    {
+                        total += EstimateMessageTokens(message[i]);
+                    }
                 }
-            }
 
-            return total;
+                return total;
+            }
         }
 
         public List<AgentMessage> BuildRequestMessage(ChatSession session)
         {
-            if (session?.Messages == null || session.Messages.Count == 0) return null;
-            var startIndex = GetStartIndex(session);
-            var selected = new List<AgentMessage>();
-            var inputBudget = Math.Max(1000, MaxContextTokens - ReserveOutputTokens);
-            var usedTokens = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
-            for (int i = session.Messages.Count - 1; i >= startIndex; i--)
+            if (session == null) return null;
+            lock (session.SyncRoot)
             {
-                var msg = session.Messages[i];
-                var msgTokens = EstimateMessageTokens(msg);
-                if (selected.Count > 0 && (selected.Count >= MaxContextMessages || usedTokens + msgTokens > inputBudget))
+                if (session.Messages == null || session.Messages.Count == 0) return null;
+                var startIndex = GetStartIndex(session);
+                var selected = new List<AgentMessage>();
+                var inputBudget = Math.Max(1000, MaxContextTokens - ReserveOutputTokens);
+                var usedTokens = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
+                for (int i = session.Messages.Count - 1; i >= startIndex; i--)
                 {
-                    break;
+                    var msg = session.Messages[i];
+                    var msgTokens = EstimateMessageTokens(msg);
+                    if (selected.Count > 0 && (selected.Count >= MaxContextMessages || usedTokens + msgTokens > inputBudget))
+                    {
+                        break;
+                    }
+                    selected.Add(msg);
+                    usedTokens += msgTokens;
                 }
-                selected.Add(msg);
-                usedTokens += msgTokens;
+                selected.Reverse();
+                while (selected.Count > 1 && selected[0].Role == AgentRole.Tool)
+                {
+                    selected.RemoveAt(0);
+                }
+                return selected;
             }
-            selected.Reverse();
-            while (selected.Count > 1 && selected[0].Role == AgentRole.Tool)
-            {
-                selected.RemoveAt(0);
-            }
-            return selected;
         }
         public string BuildEffectiveSystemPrompt(ChatSession session)
         {
-            if (string.IsNullOrWhiteSpace(session.Summary)) return session.SystemPrompt;
-            return (session.SystemPrompt ?? string.Empty) + "\n[早期对话摘要（系统自动压缩，供继续参考）：]\n" + session.Summary;
+            if (session == null) return string.Empty;
+            lock (session.SyncRoot)
+            {
+                if (string.IsNullOrWhiteSpace(session.Summary)) return session.SystemPrompt;
+                return (session.SystemPrompt ?? string.Empty) + "\n[早期对话摘要（系统自动压缩，供继续参考）：]\n" + session.Summary;
+            }
+        }
+
+        public int FindCompactSplitIndex(ChatSession session)
+        {
+            if (session == null) return -1;
+            lock (session.SyncRoot)
+            {
+                var startIndex = GetStartIndex(session);
+                var endIndex = session.Messages.Count;
+                if (endIndex - startIndex <= KeepRecentMessages + 1) return -1;
+                var split = endIndex - KeepRecentMessages;
+                for (int i = split; i >= startIndex + 1; i--)
+                {
+                    if (session.Messages[i]?.Role == AgentRole.User)
+                    {
+                        return i;
+                    }
+                }
+                for (int i = split + 1; i < endIndex - 1; i++)
+                {
+                    if (session.Messages[i]?.Role == AgentRole.User)
+                    {
+                        return i;
+                    }
+                }
+                return -1;
+            }
+        }
+        public bool ShouldAutoCompact(ChatSession session)
+        {
+            if (session == null)
+                return false;
+            lock (session.SyncRoot)
+            {
+                if (FindCompactSplitIndex(session) < 0)
+                    return false;
+
+                var threshold = (int)(MaxContextTokens * AutoCompactRatio);
+                return EstimateSessionTokens(session) >= threshold;
+            }
         }
     }
 

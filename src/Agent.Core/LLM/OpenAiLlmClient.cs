@@ -76,10 +76,11 @@ namespace Agent.Core.LLM
             var endpoint = BuildEndpoint(options.BaseUrl, "chat/completions");
             var payload = BuildPayload(options.ModelId, request, options.ReasoningEffort);
 
+            var idleTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             using (var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint))
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+                timeout.CancelAfter(idleTimeout);
                 httpRequest.Headers.Authorization =
                     new AuthenticationHeaderValue("Bearer", options.ApiKey.Trim());
                 httpRequest.Headers.Accept.Add(
@@ -114,6 +115,7 @@ namespace Agent.Core.LLM
                             while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
                             {
                                 timeout.Token.ThrowIfCancellationRequested();
+                                timeout.CancelAfter(idleTimeout);
 
                                 if (!line.StartsWith("data:", StringComparison.Ordinal))
                                     continue;

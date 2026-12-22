@@ -426,7 +426,8 @@ public int SummarizedMessageCount { get; set; }
       "\n\n[早期对话摘要（系统自动压缩，供继续参考）：]\n" +
       session.Summary;
   ```
-- 同时 `BuildRequestMessages(session)` 只从 `i = session.SummarizedMessageCount` 开始取未压缩消息（注意防御性钳制：`Math.Max(0, Math.Min(session.SummarizedMessageCount, session.Messages.Count))`）。
+- 同时 `BuildRequestMessages(session)` 只从 `i = session.SummarizedMessageCount` 开始取未压缩消息
+- （注意防御性钳制：`Math.Max(0, Math.Min(session.SummarizedMessageCount, session.Messages.Count))`）。
 
 #### 3. 切分点选择算法（防止拆散工具调用）
 在 `ContextManager` 中写 `int FindCompactSplitIndex(ChatSession session)`：

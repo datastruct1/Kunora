@@ -14,6 +14,8 @@ namespace Agent.View.Services
 {
     public sealed class WpfToolApprovalService : IToolApprovalService
     {
+        private readonly SemaphoreSlim _approvalGate = new SemaphoreSlim(1, 1);
+
         public async Task<bool> ApprovalAsync(
              ToolCall toolCall,
              ToolRiskLevel toolRiskLevel,
@@ -38,17 +40,28 @@ namespace Agent.View.Services
                 $"调用参数：\n{formattedArgs}\n\n" +
                 "是否允许执行？";
 
-            return await Application.Current.Dispatcher.InvokeAsync(() =>
+            await _approvalGate.WaitAsync(token).ConfigureAwait(false);
+            try
             {
-                var result = MessageBox.Show(
-                    Application.Current.MainWindow,
-                    message,
-                    title,
-                    MessageBoxButton.YesNo,
-                    icon,
-                    MessageBoxResult.No);
-                return result == MessageBoxResult.Yes;
-            });
+                return await Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested)
+                        return false;
+
+                    var result = MessageBox.Show(
+                        Application.Current.MainWindow,
+                        message,
+                        title,
+                        MessageBoxButton.YesNo,
+                        icon,
+                        MessageBoxResult.No);
+                    return result == MessageBoxResult.Yes;
+                });
+            }
+            finally
+            {
+                _approvalGate.Release();
+            }
         }
 
         private static string FormatArguments(string argsJson)

@@ -20,6 +20,10 @@ namespace Agent.View
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            // 提升 .NET Framework 4.8 默认单主机并发连接上限（默认仅 2），避免多对话并发请求排队
+            System.Net.ServicePointManager.DefaultConnectionLimit = Math.Max(
+                System.Net.ServicePointManager.DefaultConnectionLimit, 64);
+
             AppearanceTheme.Initialize();
 
             var services = new ServiceCollection();
@@ -51,7 +55,6 @@ namespace Agent.View
                 return registry;
             });
             services.AddSingleton<AgentRunner>();
-            services.AddSingleton<IViewService, ViewService>();
             services.AddSingleton<AiSettingStore>();
 
             Services = services.BuildServiceProvider();

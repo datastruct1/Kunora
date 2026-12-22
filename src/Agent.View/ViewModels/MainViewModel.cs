@@ -18,23 +18,20 @@ namespace Agent.View.ViewModels
     {
         private readonly Action<SessionItemViewModel> _onRenameCommitted;
         private readonly Action<SessionItemViewModel> _onDeleteRequested;
-        private readonly Func<bool> _canModify;
 
         public SessionItemViewModel(
             ChatSession model,
             Action<SessionItemViewModel> onRenameCommitted,
-            Action<SessionItemViewModel> onDeleteRequested,
-            Func<bool> canModify)
+            Action<SessionItemViewModel> onDeleteRequested)
         {
             Model = model ?? throw new ArgumentNullException(nameof(model));
             _onRenameCommitted = onRenameCommitted;
             _onDeleteRequested = onDeleteRequested;
-            _canModify = canModify;
 
-            StartRenameCommand = new RelayCommand(StartRename, CanModify);
+            StartRenameCommand = new RelayCommand(StartRename);
             CommitRenameCommand = new RelayCommand(CommitRename);
             CancelRenameCommand = new RelayCommand(CancelRename);
-            DeleteCommand = new RelayCommand(RequestDelete, CanModify);
+            DeleteCommand = new RelayCommand(RequestDelete, () => !IsRunning);
         }
 
         public ChatSession Model { get; }
@@ -74,7 +71,13 @@ namespace Agent.View.ViewModels
         public bool IsRunning
         {
             get => _isRunning;
-            set => SetProperty(ref _isRunning, value, nameof(IsRunning));
+            set
+            {
+                if (SetProperty(ref _isRunning, value, nameof(IsRunning)))
+                {
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
         }
 
         private string _editingTitle = string.Empty;
@@ -95,15 +98,8 @@ namespace Agent.View.ViewModels
             OnPropertyChanged(nameof(UpdatedAtText));
         }
 
-        private bool CanModify()
-        {
-            return _canModify == null || _canModify();
-        }
-
         private void StartRename()
         {
-            if (!CanModify())
-                return;
             EditingTitle = Title;
             IsEditing = true;
         }
@@ -135,32 +131,45 @@ namespace Agent.View.ViewModels
 
         private void RequestDelete()
         {
-            if (!CanModify())
+            if (IsRunning)
                 return;
             _onDeleteRequested?.Invoke(this);
         }
     }
 
-    public class MainViewModel : ViewModelBase
+    public class MainViewModel : ViewModelBase, IDisposable
     {
-        private readonly IViewService _view;
+        private sealed class SessionRuntimeState
+        {
+            public SessionRuntimeState(ChatSession session)
+            {
+                Session = session ?? throw new ArgumentNullException(nameof(session));
+            }
+
+            public ChatSession Session { get; }
+            public List<ChatItemViewModel> DisplayItems { get; } = new List<ChatItemViewModel>();
+            public bool IsItemsLoaded { get; set; }
+            public bool IsRunning { get; set; }
+            public CancellationTokenSource SendCts { get; set; }
+            public string DraftInput { get; set; } = string.Empty;
+        }
+
         private readonly AgentRunner _agentRunner;
         private readonly AiSettingStore _settingStore;
         private readonly ISessionStore _sessionStore;
+        private readonly Dictionary<string, SessionRuntimeState> _sessionStates =
+            new Dictionary<string, SessionRuntimeState>(StringComparer.Ordinal);
 
         private ChatSession _currentSession;
-        private CancellationTokenSource _sendCts;
         private bool _isSwitchingSession;
         private bool _isSyncingQuickModel;
 
         public MainViewModel(
-            IViewService view,
             AgentRunner agentRunner,
             AiSettingStore settingStore,
             ISessionStore sessionStore,
             SettingViewModel settingViewModel)
         {
-            _view = view;
             _agentRunner = agentRunner;
             _settingStore = settingStore;
             _sessionStore = sessionStore;
@@ -188,14 +197,20 @@ namespace Agent.View.ViewModels
                 StopSending, () => IsSending);
             OpenSettingCommand = new RelayCommand(OpenSetting);
             CloseSettingCommand = new RelayCommand(CloseSetting, () => IsSettingsOpen);
-            ClearMessagesCommand = new RelayCommand(
-                StartNewSession, () => !IsSending);
+            ClearMessagesCommand = new RelayCommand(StartNewSession);
             DeleteSessionCommand = new RelayCommand(
-                DeleteCurrentSession, () => !IsSending && _currentSession != null);
+                DeleteCurrentSession, () => SelectedSession != null && !SelectedSession.IsRunning);
             ToggleSidebarCommand = new RelayCommand(() => IsSidebarOpen = !IsSidebarOpen);
 
             LoadInitialSession();
         }
+
+        public event Action<string, IReadOnlyList<ChatItemViewModel>> SessionRendered;
+        public event Action<string, ChatItemViewModel> ItemUpserted;
+        public event Action<string, string, string, string> ItemDeltaAppended;
+        public event Action<string, string> ItemRemoved;
+
+        public string CurrentSessionId => _currentSession?.Id ?? string.Empty;
 
         public SettingViewModel SettingViewModel { get; }
 
@@ -209,6 +224,10 @@ namespace Agent.View.ViewModels
             {
                 if (SetProperty(ref _inputText, value, nameof(InputText)))
                 {
+                    if (!_isSwitchingSession && _currentSession != null)
+                    {
+                        GetOrCreateState(_currentSession).DraftInput = value ?? string.Empty;
+                    }
                     CommandManager.InvalidateRequerySuggested();
                 }
             }
@@ -233,8 +252,7 @@ namespace Agent.View.ViewModels
             {
                 if (SetProperty(ref _selectedSession, value, nameof(SelectedSession)) &&
                     !_isSwitchingSession &&
-                    value != null &&
-                    !IsSending)
+                    value != null)
                 {
                     SwitchToSession(value);
                 }
@@ -334,8 +352,37 @@ namespace Agent.View.ViewModels
             {
                 if (SetProperty(ref _isSending, value, nameof(IsSending)))
                 {
+                    OnPropertyChanged(nameof(StatusText));
                     CommandManager.InvalidateRequerySuggested();
                 }
+            }
+        }
+
+        private int _runningSessionCount;
+        public int RunningSessionCount
+        {
+            get => _runningSessionCount;
+            private set
+            {
+                if (SetProperty(ref _runningSessionCount, value, nameof(RunningSessionCount)))
+                {
+                    OnPropertyChanged(nameof(HasRunningSessions));
+                    OnPropertyChanged(nameof(StatusText));
+                }
+            }
+        }
+
+        public bool HasRunningSessions => RunningSessionCount > 0;
+
+        public string StatusText
+        {
+            get
+            {
+                if (RunningSessionCount == 0)
+                    return "就绪";
+                if (RunningSessionCount == 1)
+                    return IsSending ? "正在生成回复..." : "1 个后台对话正在进行...";
+                return $"{RunningSessionCount} 个对话正在同时进行...";
             }
         }
 
@@ -366,7 +413,16 @@ namespace Agent.View.ViewModels
 
         private async Task SendMessageAsync()
         {
-            if (!CanSend()) return;
+            var targetItem = SelectedSession;
+            var targetSession = targetItem?.Model;
+            if (targetItem == null || targetSession == null)
+                return;
+
+            var state = GetOrCreateState(targetSession);
+            if (state.IsRunning || string.IsNullOrWhiteSpace(InputText))
+                return;
+
+            EnsureItemsLoaded(state);
 
             var userText = InputText.Trim();
             var setting = _settingStore.Load();
@@ -374,35 +430,51 @@ namespace Agent.View.ViewModels
                 string.IsNullOrWhiteSpace(setting.ApiKey) ||
                 string.IsNullOrWhiteSpace(setting.ModelId))
             {
-                AddMessage(AgentMessage.Assistant("请先打开右上角「设置 → 供应商与模型」，填写 API 地址、API Key 并选择模型后保存。"));
+                AddMessageToSession(state, AgentMessage.Assistant("请先打开右上角「设置 → 供应商与模型」，填写 API 地址、API Key 并选择模型后保存。"));
                 return;
             }
 
+            var llmOptions = setting.ToLlmOptions();
+
             InputText = string.Empty;
-            IsSending = true;
-            var runningItem = SelectedSession;
-            if (runningItem != null)
-                runningItem.IsRunning = true;
+            state.DraftInput = string.Empty;
+            state.IsRunning = true;
+            targetItem.IsRunning = true;
+            UpdateRunningIndicators();
 
-            // 1. 记录用户消息
+            // 1. 记录用户消息（绑定到发起时的目标会话，切换会话不受影响）
             var userMessage = AgentMessage.User(userText);
-            AddMessage(userMessage);
-
-            if (_currentSession.Messages.Count == 1)
+            int msgCount;
+            lock (targetSession.SyncRoot)
             {
-                _currentSession.Title = userText.Length > 24
+                targetSession.Messages.Add(userMessage);
+                msgCount = targetSession.Messages.Count;
+            }
+            AddDisplayItem(state, new ChatMessageViewModel(userMessage));
+
+            if (msgCount == 1)
+            {
+                targetSession.Title = userText.Length > 24
                     ? userText.Substring(0, 24) + "..."
                     : userText;
-                SelectedSession?.RefreshMetadata();
+            }
+            targetItem.RefreshMetadata();
+            if (IsActiveSession(targetSession.Id))
+            {
+                RefreshContextUsage();
             }
 
             // 2. 展示用气泡按“思考过程 / 工具调用 / 回答”拆分为独立气泡（协议历史统一由 AgentRunner.RunAsync 维护）
             ThinkingItemViewModel activeThinkingVm = null;
             ChatMessageViewModel activeAssistantVm = null;
             ToolCallItemViewModel activeToolVm = null;
+            var isCompleted = false;
 
             var progress = new Progress<AgentEvent>(ev =>
             {
+                if (isCompleted)
+                    return;
+
                 switch (ev.Type)
                 {
                     case AgentEventType.ReasoningDelta:
@@ -411,9 +483,10 @@ namespace Agent.View.ViewModels
                             if (activeThinkingVm == null)
                             {
                                 activeThinkingVm = new ThinkingItemViewModel();
-                                ChatMessages.Add(activeThinkingVm);
+                                AddDisplayItem(state, activeThinkingVm);
                             }
                             activeThinkingVm.Append(ev.ReasoningDelta);
+                            NotifyDeltaAppended(state.Session.Id, activeThinkingVm.Id, "reasoning", ev.ReasoningDelta);
                         }
                         break;
 
@@ -423,15 +496,20 @@ namespace Agent.View.ViewModels
                             if (activeThinkingVm != null)
                             {
                                 activeThinkingVm.Finish();
+                                UpsertDisplayItem(state, activeThinkingVm);
                                 activeThinkingVm = null;
                             }
 
                             if (activeAssistantVm == null)
                             {
-                                activeAssistantVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty));
-                                ChatMessages.Add(activeAssistantVm);
+                                activeAssistantVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty))
+                                {
+                                    IsStreaming = true
+                                };
+                                AddDisplayItem(state, activeAssistantVm);
                             }
                             activeAssistantVm.Message += ev.TextDelta;
+                            NotifyDeltaAppended(state.Session.Id, activeAssistantVm.Id, "content", ev.TextDelta);
                         }
                         break;
 
@@ -439,56 +517,72 @@ namespace Agent.View.ViewModels
                         if (activeThinkingVm != null)
                         {
                             activeThinkingVm.Finish();
+                            UpsertDisplayItem(state, activeThinkingVm);
                             activeThinkingVm = null;
                         }
 
-                        if (activeAssistantVm != null && string.IsNullOrWhiteSpace(activeAssistantVm.Message))
+                        if (activeAssistantVm != null)
                         {
-                            ChatMessages.Remove(activeAssistantVm);
+                            activeAssistantVm.IsStreaming = false;
+                            if (string.IsNullOrWhiteSpace(activeAssistantVm.Message))
+                            {
+                                RemoveDisplayItem(state, activeAssistantVm);
+                            }
+                            else
+                            {
+                                UpsertDisplayItem(state, activeAssistantVm);
+                            }
                         }
                         activeAssistantVm = null;
 
                         activeToolVm = new ToolCallItemViewModel(ev.ToolName, ev.ToolArgumentsJson);
-                        ChatMessages.Add(activeToolVm);
+                        AddDisplayItem(state, activeToolVm);
                         break;
 
                     case AgentEventType.ToolCallCompleted:
                         if (activeToolVm != null)
                         {
                             activeToolVm.Complete(ev.ToolResult);
+                            UpsertDisplayItem(state, activeToolVm);
                             activeToolVm = null;
                         }
                         else
                         {
                             var fallbackToolVm = new ToolCallItemViewModel(ev.ToolName, string.Empty);
                             fallbackToolVm.Complete(ev.ToolResult);
-                            ChatMessages.Add(fallbackToolVm);
+                            AddDisplayItem(state, fallbackToolVm);
+                        }
+                        if (IsActiveSession(targetSession.Id))
+                        {
+                            RefreshContextUsage();
                         }
                         break;
                 }
             });
 
-            _sendCts = new CancellationTokenSource();
+            var cts = new CancellationTokenSource();
+            state.SendCts = cts;
 
             try
             {
                 await _agentRunner.RunAsync(
-                    setting.ToLlmOptions(),
-                    _currentSession,
+                    llmOptions,
+                    targetSession,
                     progress,
-                    _sendCts.Token);
+                    cts.Token);
             }
             catch (OperationCanceledException)
             {
-                var userCancelled = _sendCts.IsCancellationRequested;
+                var userCancelled = cts.IsCancellationRequested;
                 if (activeAssistantVm == null)
                 {
                     activeAssistantVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty));
-                    ChatMessages.Add(activeAssistantVm);
+                    AddDisplayItem(state, activeAssistantVm);
                 }
                 activeAssistantVm.Message += userCancelled
                     ? "\n[已停止生成]"
                     : "\n[请求超时，请检查网络或重试]";
+                UpsertDisplayItem(state, activeAssistantVm);
             }
             catch (Exception ex)
             {
@@ -497,35 +591,59 @@ namespace Agent.View.ViewModels
                 if (activeAssistantVm == null)
                 {
                     activeAssistantVm = new ChatMessageViewModel(AgentMessage.Assistant(string.Empty));
-                    ChatMessages.Add(activeAssistantVm);
+                    AddDisplayItem(state, activeAssistantVm);
                 }
                 activeAssistantVm.Message += $"\n[输出中断：{reason}]";
+                UpsertDisplayItem(state, activeAssistantVm);
             }
             finally
             {
-                _sendCts.Dispose();
-                _sendCts = null;
-                IsSending = false;
-                if (runningItem != null)
-                    runningItem.IsRunning = false;
-
-                activeThinkingVm?.Finish();
-
-                if (activeAssistantVm != null && string.IsNullOrWhiteSpace(activeAssistantVm.Message))
+                isCompleted = true;
+                if (ReferenceEquals(state.SendCts, cts))
                 {
-                    ChatMessages.Remove(activeAssistantVm);
+                    state.SendCts = null;
+                }
+                cts.Dispose();
+
+                state.IsRunning = false;
+                targetItem.IsRunning = false;
+
+                if (activeThinkingVm != null)
+                {
+                    activeThinkingVm.Finish();
+                    UpsertDisplayItem(state, activeThinkingVm);
                 }
 
-                _sessionStore.Save(_currentSession);
-                PromoteCurrentSession();
-                SelectedSession?.RefreshMetadata();
-                RefreshContextUsage();
+                if (activeAssistantVm != null)
+                {
+                    activeAssistantVm.IsStreaming = false;
+                    if (string.IsNullOrWhiteSpace(activeAssistantVm.Message))
+                    {
+                        RemoveDisplayItem(state, activeAssistantVm);
+                    }
+                    else
+                    {
+                        UpsertDisplayItem(state, activeAssistantVm);
+                    }
+                }
+
+                _sessionStore.Save(targetSession);
+                PromoteSession(targetItem);
+                targetItem.RefreshMetadata();
+                UpdateRunningIndicators();
+                if (IsActiveSession(targetSession.Id))
+                {
+                    RefreshContextUsage();
+                }
             }
         }
 
         private void StopSending()
         {
-            _sendCts?.Cancel();
+            if (_currentSession != null && _sessionStates.TryGetValue(_currentSession.Id, out var state))
+            {
+                state.SendCts?.Cancel();
+            }
         }
 
         private void OpenSetting()
@@ -541,8 +659,6 @@ namespace Agent.View.ViewModels
 
         private void StartNewSession()
         {
-            if (IsSending) return;
-
             var newItem = CreateSessionItem(new ChatSession());
             Sessions.Insert(0, newItem);
             SwitchToSession(newItem);
@@ -564,10 +680,11 @@ namespace Agent.View.ViewModels
 
         private void DeleteSession(SessionItemViewModel item)
         {
-            if (IsSending || item == null)
+            if (item == null || item.IsRunning)
                 return;
 
             var wasActive = ReferenceEquals(_currentSession, item.Model);
+            _sessionStates.Remove(item.Model.Id);
             _sessionStore.Delete(item.Model.Id);
             Sessions.Remove(item);
 
@@ -591,8 +708,27 @@ namespace Agent.View.ViewModels
             return new SessionItemViewModel(
                 session,
                 RenameSession,
-                DeleteSession,
-                () => !IsSending);
+                DeleteSession);
+        }
+
+        public void Dispose()
+        {
+            foreach (var state in _sessionStates.Values)
+            {
+                if (state.SendCts != null)
+                {
+                    try
+                    {
+                        state.SendCts.Cancel();
+                    }
+                    catch
+                    {
+                        // 忽略取消时的竞态异常
+                    }
+                    state.SendCts.Dispose();
+                    state.SendCts = null;
+                }
+            }
         }
 
         #endregion
@@ -604,9 +740,40 @@ namespace Agent.View.ViewModels
             return !IsSending && !string.IsNullOrWhiteSpace(InputText);
         }
 
+        private SessionRuntimeState GetOrCreateState(ChatSession session)
+        {
+            if (session == null)
+                throw new ArgumentNullException(nameof(session));
+
+            if (!_sessionStates.TryGetValue(session.Id, out var state))
+            {
+                state = new SessionRuntimeState(session);
+                _sessionStates[session.Id] = state;
+            }
+            return state;
+        }
+
+        private bool IsActiveSession(string sessionId)
+        {
+            return _currentSession != null &&
+                   string.Equals(_currentSession.Id, sessionId, StringComparison.Ordinal);
+        }
+
+        private void UpdateRunningIndicators()
+        {
+            RunningSessionCount = _sessionStates.Values.Count(s => s.IsRunning);
+            var activeRunning = _currentSession != null &&
+                                _sessionStates.TryGetValue(_currentSession.Id, out var activeState) &&
+                                activeState.IsRunning;
+            IsSending = activeRunning;
+            OnPropertyChanged(nameof(StatusText));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
         private void LoadInitialSession()
         {
             Sessions.Clear();
+            _sessionStates.Clear();
             foreach (var s in _sessionStore.ListAll())
             {
                 Sessions.Add(CreateSessionItem(s));
@@ -630,7 +797,19 @@ namespace Agent.View.ViewModels
             {
                 _currentSession = item.Model;
                 SelectedSession = item;
-                RenderSessionMessages(item.Model);
+
+                var state = GetOrCreateState(item.Model);
+                EnsureItemsLoaded(state);
+                InputText = state.DraftInput ?? string.Empty;
+
+                ChatMessages.Clear();
+                foreach (var vm in state.DisplayItems)
+                {
+                    ChatMessages.Add(vm);
+                }
+
+                SessionRendered?.Invoke(item.Model.Id, ChatMessages);
+                UpdateRunningIndicators();
                 RefreshContextUsage();
             }
             finally
@@ -639,23 +818,20 @@ namespace Agent.View.ViewModels
             }
         }
 
-        private void PromoteCurrentSession()
+        private void PromoteSession(SessionItemViewModel item)
         {
-            if (_currentSession == null)
-                return;
-
-            var item = Sessions.FirstOrDefault(s => ReferenceEquals(s.Model, _currentSession));
             if (item == null)
                 return;
 
             var index = Sessions.IndexOf(item);
             if (index > 0)
             {
+                var previousSelected = SelectedSession;
                 _isSwitchingSession = true;
                 try
                 {
                     Sessions.Move(index, 0);
-                    SelectedSession = item;
+                    SelectedSession = previousSelected;
                 }
                 finally
                 {
@@ -665,13 +841,22 @@ namespace Agent.View.ViewModels
             item.RefreshMetadata();
         }
 
-        private void RenderSessionMessages(ChatSession session)
+        private void EnsureItemsLoaded(SessionRuntimeState state)
         {
-            ChatMessages.Clear();
+            if (state == null || state.IsItemsLoaded)
+                return;
+
+            List<AgentMessage> snapshot;
+            lock (state.Session.SyncRoot)
+            {
+                snapshot = state.Session.Messages.ToList();
+            }
+
+            state.DisplayItems.Clear();
 
             // 建立 ToolCallId -> 执行结果 的映射，恢复历史工具调用折叠气泡
             var toolResultMap = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var msg in session.Messages)
+            foreach (var msg in snapshot)
             {
                 if (msg.Role == AgentRole.Tool && !string.IsNullOrEmpty(msg.ToolCallId))
                 {
@@ -679,17 +864,17 @@ namespace Agent.View.ViewModels
                 }
             }
 
-            foreach (var msg in session.Messages)
+            foreach (var msg in snapshot)
             {
                 if (msg.Role == AgentRole.User)
                 {
-                    ChatMessages.Add(new ChatMessageViewModel(msg));
+                    state.DisplayItems.Add(new ChatMessageViewModel(msg));
                 }
                 else if (msg.Role == AgentRole.Assistant)
                 {
                     if (!string.IsNullOrWhiteSpace(msg.Content))
                     {
-                        ChatMessages.Add(new ChatMessageViewModel(msg));
+                        state.DisplayItems.Add(new ChatMessageViewModel(msg));
                     }
 
                     if (msg.ToolCalls != null)
@@ -701,21 +886,81 @@ namespace Agent.View.ViewModels
                                 ? found
                                 : "未记录返回结果";
                             toolVm.Complete(result);
-                            ChatMessages.Add(toolVm);
+                            state.DisplayItems.Add(toolVm);
                         }
                     }
                 }
             }
 
-            RefreshContextUsage();
+            state.IsItemsLoaded = true;
         }
 
-        private ChatMessageViewModel AddMessage(AgentMessage message)
+        private void AddDisplayItem(SessionRuntimeState state, ChatItemViewModel item)
         {
-            _currentSession.Messages.Add(message);
+            if (state == null || item == null)
+                return;
+
+            state.DisplayItems.Add(item);
+            if (IsActiveSession(state.Session.Id))
+            {
+                ChatMessages.Add(item);
+                ItemUpserted?.Invoke(state.Session.Id, item);
+            }
+        }
+
+        private void UpsertDisplayItem(SessionRuntimeState state, ChatItemViewModel item)
+        {
+            if (state == null || item == null)
+                return;
+
+            if (!state.DisplayItems.Contains(item))
+            {
+                state.DisplayItems.Add(item);
+            }
+
+            if (IsActiveSession(state.Session.Id))
+            {
+                if (!ChatMessages.Contains(item))
+                {
+                    ChatMessages.Add(item);
+                }
+                ItemUpserted?.Invoke(state.Session.Id, item);
+            }
+        }
+
+        private void RemoveDisplayItem(SessionRuntimeState state, ChatItemViewModel item)
+        {
+            if (state == null || item == null)
+                return;
+
+            state.DisplayItems.Remove(item);
+            if (IsActiveSession(state.Session.Id))
+            {
+                ChatMessages.Remove(item);
+                ItemRemoved?.Invoke(state.Session.Id, item.Id);
+            }
+        }
+
+        private void NotifyDeltaAppended(string sessionId, string itemId, string field, string delta)
+        {
+            if (IsActiveSession(sessionId))
+            {
+                ItemDeltaAppended?.Invoke(sessionId, itemId, field, delta);
+            }
+        }
+
+        private ChatMessageViewModel AddMessageToSession(SessionRuntimeState state, AgentMessage message)
+        {
+            lock (state.Session.SyncRoot)
+            {
+                state.Session.Messages.Add(message);
+            }
             var vm = new ChatMessageViewModel(message);
-            ChatMessages.Add(vm);
-            RefreshContextUsage();
+            AddDisplayItem(state, vm);
+            if (IsActiveSession(state.Session.Id))
+            {
+                RefreshContextUsage();
+            }
             return vm;
         }
 

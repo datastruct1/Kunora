@@ -41,15 +41,29 @@ namespace Agent.Core.Agent
                 throw new ArgumentNullException(nameof(session));
 
             var toolDefinitions = _tools.GetDefinitions();
+            var autoCompactCount = 0;
 
             for (var step = 0; step < MaxSteps; step++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
+                if (autoCompactCount < 2 && ContextManager.ShouldAutoCompact(session))
+                {
+                    var compacted = await CompactAsync(options, session, cancellationToken).ConfigureAwait(false);
+                    if (compacted)
+                    {
+                        autoCompactCount++;
+                        int summarizedCount;
+                        lock (session.SyncRoot)
+                        {
+                            summarizedCount = session.SummarizedMessageCount;
+                        }
+                        progress?.Report(AgentEvent.FromText($"[已自动压缩早期上下文，当前已归档 {summarizedCount} 条消息]\n\n"));
+                    }
+                }
                 // 1. 组装本轮请求：系统提示词 + 裁剪后的上下文窗口 + 工具说明书
                 var request = new LlmRequest
                 {
-                    SystemPrompt = session.SystemPrompt,
+                    SystemPrompt = ContextManager.BuildEffectiveSystemPrompt(session),
                     Messages = ContextManager.BuildRequestMessage(session),
                     Tools = toolDefinitions
                 };
@@ -81,8 +95,27 @@ namespace Agent.Core.Agent
                     }
                 });
 
-                await _llm.StreamChatAsync(options, request, streamCollector, cancellationToken)
-                    .ConfigureAwait(false);
+                try
+                {
+                    await _llm.StreamChatAsync(options, request, streamCollector, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch
+                {
+                    // 中途超时/停止/断流时，保留已输出的纯文本回答，避免重启后丢失（不保存残缺 tool_call）
+                    if (toolCallBuilders.Count == 0 && textBuilder.Length > 0)
+                    {
+                        var partialText = textBuilder.ToString();
+                        if (!string.IsNullOrWhiteSpace(partialText))
+                        {
+                            lock (session.SyncRoot)
+                            {
+                                session.Messages.Add(AgentMessage.Assistant(partialText));
+                            }
+                        }
+                    }
+                    throw;
+                }
 
                 var assistantText = textBuilder.ToString();
                 var toolCalls = toolCallBuilders.Values
@@ -95,7 +128,10 @@ namespace Agent.Core.Agent
                 {
                     if (!string.IsNullOrWhiteSpace(assistantText))
                     {
-                        session.Messages.Add(AgentMessage.Assistant(assistantText));
+                        lock (session.SyncRoot)
+                        {
+                            session.Messages.Add(AgentMessage.Assistant(assistantText));
+                        }
                     }
                     return;
                 }
@@ -132,8 +168,11 @@ namespace Agent.Core.Agent
                     toolResultMessages.Add(AgentMessage.ToolResult(tc.Id, result));
                 }
 
-                session.Messages.Add(assistantToolMessage);
-                session.Messages.AddRange(toolResultMessages);
+                lock (session.SyncRoot)
+                {
+                    session.Messages.Add(assistantToolMessage);
+                    session.Messages.AddRange(toolResultMessages);
+                }
             }
 
             // 防止模型死循环调用工具：达到上限后禁用工具再做一次收尾总结
@@ -149,7 +188,12 @@ namespace Agent.Core.Agent
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var summaryPrompt = (session.SystemPrompt ?? string.Empty) +
+            string systemPrompt;
+            lock (session.SyncRoot)
+            {
+                systemPrompt = session.SystemPrompt ?? string.Empty;
+            }
+            var summaryPrompt = systemPrompt +
                 "\n[系统提示：已达到本轮最大工具调用步数上限，请勿再调用工具，直接基于已有工具结果向用户汇报已完成的工作与当前进度。]";
 
             var summaryRequest = new LlmRequest
@@ -179,15 +223,137 @@ namespace Agent.Core.Agent
             var summaryText = summaryBuilder.ToString();
             if (!string.IsNullOrWhiteSpace(summaryText))
             {
-                session.Messages.Add(AgentMessage.Assistant(summaryText));
+                lock (session.SyncRoot)
+                {
+                    session.Messages.Add(AgentMessage.Assistant(summaryText));
+                }
             }
             else
             {
                 var limitNote = $"\n[已达到最大工具调用步数（{MaxSteps} 步），自动停止执行]";
                 progress?.Report(AgentEvent.FromText(limitNote));
-                session.Messages.Add(AgentMessage.Assistant(limitNote));
+                lock (session.SyncRoot)
+                {
+                    session.Messages.Add(AgentMessage.Assistant(limitNote));
+                }
             }
         }
+
+        public async Task<bool> CompactAsync(
+            LlmOptions options,
+            ChatSession session,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (options == null)
+                throw new ArgumentNullException(nameof(options));
+            if (session == null)
+                throw new ArgumentNullException(nameof(session));
+
+            int splitIndex;
+            string transcript;
+            lock (session.SyncRoot)
+            {
+                var startIndex = ContextManager.GetStartIndex(session);
+                splitIndex = ContextManager.FindCompactSplitIndex(session);
+                if (splitIndex <= startIndex)
+                    return false;
+
+                // 把旧摘要 + 待压缩区间 [startIndex, splitIndex) 整理成纯文本剧本
+                transcript = BuildTranscriptForCompaction(session, startIndex, splitIndex);
+            }
+
+            // 构造无工具的单轮压缩请求
+            var compactRequest = new LlmRequest
+            {
+                SystemPrompt =
+                    "你是对话上下文压缩助手。请将下方既有摘要（如有）与新增对话整理为一份简洁、高信息密度的中文工作记忆（不超过 600 字），必须保留：\n" +
+                    "1) 用户的核心目标与约束；\n" +
+                    "2) 已完成的改动与涉及的文件路径；\n" +
+                    "3) 关键技术结论或报错原因；\n" +
+                    "4) 尚未完成的待办事项。\n" +
+                    "不要编造信息，不要回答用户问题，直接输出摘要正文。",
+                Messages = new List<AgentMessage> { AgentMessage.User(transcript) },
+                Tools = new List<ToolDefinition>()
+            };
+
+            var summaryBuilder = new StringBuilder();
+            var collector = new SyncProgress<LlmStreamEvent>(ev =>
+            {
+                if (ev.Type == LlmStreamEventType.TextDelta && !string.IsNullOrEmpty(ev.TextDelta))
+                {
+                    summaryBuilder.Append(ev.TextDelta);
+                }
+            });
+
+            await _llm.StreamChatAsync(options, compactRequest, collector, cancellationToken)
+                .ConfigureAwait(false);
+
+            var newSummary = summaryBuilder.ToString().Trim();
+            if (string.IsNullOrWhiteSpace(newSummary))
+                return false;
+
+            // 3. 只更新摘要与游标，绝不删除 session.Messages（保留完整聊天记录）
+            lock (session.SyncRoot)
+            {
+                session.Summary = newSummary;
+                session.SummarizedMessageCount = splitIndex;
+            }
+            return true;
+        }
+
+        private static string BuildTranscriptForCompaction(ChatSession session, int startIndex, int splitIndex)
+        {
+            var sb = new StringBuilder();
+
+            if (!string.IsNullOrWhiteSpace(session.Summary))
+            {
+                sb.AppendLine("【既有早期摘要】");
+                sb.AppendLine(session.Summary.Trim());
+                sb.AppendLine();
+            }
+
+            sb.AppendLine("【新增待压缩对话】");
+            for (int i = startIndex; i < splitIndex; i++)
+            {
+                var msg = session.Messages[i];
+                if (msg == null) continue;
+
+                if (msg.Role == AgentRole.User)
+                {
+                    sb.AppendLine("[用户]: " + TruncateForCompact(msg.Content, 1000));
+                }
+                else if (msg.Role == AgentRole.Assistant)
+                {
+                    if (!string.IsNullOrWhiteSpace(msg.Content))
+                        sb.AppendLine("[助手]: " + TruncateForCompact(msg.Content, 1000));
+
+                    if (msg.ToolCalls != null)
+                    {
+                        foreach (var tc in msg.ToolCalls)
+                        {
+                            sb.AppendLine($"[调用工具 {tc.Name}]: {TruncateForCompact(tc.ArgumentsJson, 300)}");
+                        }
+                    }
+                }
+                else if (msg.Role == AgentRole.Tool)
+                {
+                    // 工具返回往往很大，压缩剧本里只保留前 600 字，防止压缩请求本身超长
+                    sb.AppendLine("[工具返回]: " + TruncateForCompact(msg.Content, 600));
+                }
+            }
+
+            return sb.ToString();
+        }
+
+        private static string TruncateForCompact(string text, int maxChars)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+            return text.Length <= maxChars
+                ? text
+                : text.Substring(0, maxChars) + "...(已截断)";
+        }
+
 
         private sealed class ToolCallBuilder
         {

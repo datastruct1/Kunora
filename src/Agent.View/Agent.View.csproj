@@ -44,11 +44,18 @@
     <Reference Include="Microsoft.Extensions.DependencyInjection.Abstractions, Version=11.0.0.0, Culture=neutral, PublicKeyToken=adb9793829ddae60, processorArchitecture=MSIL">
       <HintPath>..\..\packages\Microsoft.Extensions.DependencyInjection.Abstractions.11.0.0\lib\net462\Microsoft.Extensions.DependencyInjection.Abstractions.dll</HintPath>
     </Reference>
+    <Reference Include="Microsoft.Web.WebView2.Core, Version=1.0.3405.78, Culture=neutral, PublicKeyToken=2a8ab48044d2601e, processorArchitecture=MSIL">
+      <HintPath>..\..\packages\Microsoft.Web.WebView2.1.0.3405.78\lib\net462\Microsoft.Web.WebView2.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Web.WebView2.Wpf, Version=1.0.3405.78, Culture=neutral, PublicKeyToken=2a8ab48044d2601e, processorArchitecture=MSIL">
+      <HintPath>..\..\packages\Microsoft.Web.WebView2.1.0.3405.78\lib\net462\Microsoft.Web.WebView2.Wpf.dll</HintPath>
+    </Reference>
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
       <HintPath>..\..\packages\Newtonsoft.Json.13.0.4\lib\net45\Newtonsoft.Json.dll</HintPath>
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Data" />
+    <Reference Include="System.Drawing" />
     <Reference Include="System.Runtime.CompilerServices.Unsafe, Version=6.0.3.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
       <HintPath>..\..\packages\System.Runtime.CompilerServices.Unsafe.6.1.2\lib\net462\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
     </Reference>
@@ -79,25 +86,15 @@
     </Compile>
     <Compile Include="Base\OnProperty.cs" />
     <Compile Include="Base\RelayCommand.cs" />
-    <Compile Include="Controls\MarkdownDocumentBuilder.cs" />
-    <Compile Include="Controls\CodeSyntaxHighlighter.cs" />
+    <Compile Include="UserControls\ChatWebView\ChatWebView.xaml.cs">
+      <DependentUpon>ChatWebView.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\PortalWindow.cs" />
     <Compile Include="Controls\TextBoxHelper.cs" />
     <Compile Include="Models\AiSetting.cs" />
     <Compile Include="Services\AiSettingStore.cs" />
     <Compile Include="Services\AppearanceTheme.cs" />
-    <Compile Include="Services\IViewService.cs" />
     <Compile Include="Services\WpfToolApprovalService.cs" />
-    <Compile Include="UserControls\ChatBubble.xaml.cs">
-      <DependentUpon>ChatBubble.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="UserControls\SmoothBorder.cs" />
-    <Compile Include="UserControls\ThinkingBubble.xaml.cs">
-      <DependentUpon>ThinkingBubble.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="UserControls\ToolCallBubble.xaml.cs">
-      <DependentUpon>ToolCallBubble.xaml</DependentUpon>
-    </Compile>
     <Compile Include="ViewModelLocator.cs" />
     <Compile Include="ViewModels\ChatItemViewModel.cs" />
     <Compile Include="ViewModels\ChatMessageViewModel.cs" />
@@ -142,9 +139,6 @@
     <None Include="App.config" />
   </ItemGroup>
   <ItemGroup>
-    <Folder Include="Converters\" />
-  </ItemGroup>
-  <ItemGroup>
     <Page Include="Themes\Controls.Button.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -154,6 +148,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Themes\Controls.Input.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="UserControls\ChatWebView\ChatWebView.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
@@ -173,18 +171,6 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
-    <Page Include="UserControls\ChatBubble.xaml">
-      <SubType>Designer</SubType>
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="UserControls\ThinkingBubble.xaml">
-      <SubType>Designer</SubType>
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="UserControls\ToolCallBubble.xaml">
-      <SubType>Designer</SubType>
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
     <Page Include="Views\MainView.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -194,6 +180,24 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
   </ItemGroup>
+  <PropertyGroup>
+    <ChatWebDir>UserControls\ChatWebView\Web</ChatWebDir>
+    <ChatWebDistDir>$(ChatWebDir)\dist</ChatWebDistDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ChatWebInputs Include="$(ChatWebDir)\package.json;$(ChatWebDir)\package-lock.json;$(ChatWebDir)\tsconfig.json;$(ChatWebDir)\index.html;$(ChatWebDir)\vite.config.ts;$(ChatWebDir)\src\**\*" />
+  </ItemGroup>
+  <Target Name="BuildChatWebFrontend" BeforeTargets="BeforeBuild" Inputs="@(ChatWebInputs)" Outputs="$(ChatWebDistDir)\index.html">
+    <Message Importance="high" Text="Building React chat control (UserControls\ChatWebView\Web)..." />
+    <Exec WorkingDirectory="$(ChatWebDir)" Command="npm install --no-audit --no-fund" Condition="!Exists('$(ChatWebDir)\node_modules')" />
+    <Exec WorkingDirectory="$(ChatWebDir)" Command="npm run build" />
+  </Target>
+  <Target Name="CopyChatWebAssets" AfterTargets="AfterBuild">
+    <ItemGroup>
+      <ChatWebAssetFiles Include="$(ChatWebDistDir)\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ChatWebAssetFiles)" DestinationFiles="@(ChatWebAssetFiles-&gt;'$(OutDir)WebAssets\chat\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
   <ItemGroup>
     <ProjectReference Include="..\Agent.Core\Agent.Core.csproj">
       <Project>{31c3ff5e-68a3-420a-ba7f-71d999f5b2e1}</Project>
@@ -201,4 +205,5 @@
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Import Project="..\..\packages\Microsoft.Web.WebView2.1.0.3405.78\build\Microsoft.Web.WebView2.targets" Condition="Exists('..\..\packages\Microsoft.Web.WebView2.1.0.3405.78\build\Microsoft.Web.WebView2.targets')" />
 </Project>

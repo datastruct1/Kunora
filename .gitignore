@@ -26,3 +26,7 @@ appsettings.local.json
 
 # Test output
 _test_out/
+
+# Frontend build deps & output
+**/node_modules/
+src/Agent.View/UserControls/**/Web/dist/

@@ -5,7 +5,6 @@
     xmlns:controls="clr-namespace:Agent.View.Controls"
     xmlns:uc="clr-namespace:Agent.View.UserControls"
     xmlns:views="clr-namespace:Agent.View.Views"
-    xmlns:vm="clr-namespace:Agent.View.ViewModels"
     DataContext="{Binding MainViewModel, Source={StaticResource Locator}}"
     Title="Portal Agent"
     Subtitle="SIEMENS ENGINEERING WORKBENCH"
@@ -127,25 +126,17 @@
                         <Style TargetType="Ellipse">
                             <Setter Property="Fill" Value="{DynamicResource StatusSuccessBrush}"/>
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsSending}" Value="True">
+                                <DataTrigger Binding="{Binding HasRunningSessions}" Value="True">
                                     <Setter Property="Fill" Value="{DynamicResource StatusWarningBrush}"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Ellipse.Style>
                 </Ellipse>
-                <TextBlock FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextSecondaryBrush}">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Text" Value="就绪"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsSending}" Value="True">
-                                    <Setter Property="Text" Value="正在生成回复..."/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                <TextBlock
+                    Text="{Binding StatusText}"
+                    FontSize="{DynamicResource FontSizeCaption}"
+                    Foreground="{DynamicResource TextSecondaryBrush}"/>
             </StackPanel>
 
             <!-- 分割线 -->
@@ -536,129 +527,9 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-        <!-- 主对话工作区（启用 UI 虚拟化，折叠/展开侧边栏仅重排当前可见气泡） -->
+        <!-- 主对话工作区（单 WebView2 承载 React Markdown 渲染，60fps 流畅流式输出） -->
         <Grid Grid.Row="0">
-            <ListBox
-                x:Name="ChatMessageList"
-                ItemsSource="{Binding ChatMessages}"
-                Background="Transparent"
-                BorderThickness="0"
-                Padding="0,14,0,12"
-                FocusVisualStyle="{x:Null}"
-                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                ScrollViewer.VerticalScrollBarVisibility="Auto"
-                ScrollViewer.CanContentScroll="True"
-                ScrollViewer.ScrollChanged="ChatScrollViewer_ScrollChanged"
-                VirtualizingPanel.IsVirtualizing="True"
-                VirtualizingPanel.VirtualizationMode="Standard"
-                VirtualizingPanel.ScrollUnit="Pixel">
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="Focusable" Value="False"/>
-                        <Setter Property="Background" Value="Transparent"/>
-                        <Setter Property="HorizontalAlignment" Value="Stretch"/>
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <ContentPresenter
-                                        MaxWidth="920"
-                                        Margin="20,0,20,0"
-                                        HorizontalAlignment="Stretch"/>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </ListBox.ItemContainerStyle>
-                <ListBox.Resources>
-                    <DataTemplate DataType="{x:Type vm:ChatMessageViewModel}">
-                        <uc:ChatBubble/>
-                    </DataTemplate>
-                    <DataTemplate DataType="{x:Type vm:ThinkingItemViewModel}">
-                        <uc:ThinkingBubble/>
-                    </DataTemplate>
-                    <DataTemplate DataType="{x:Type vm:ToolCallItemViewModel}">
-                        <uc:ToolCallBubble/>
-                    </DataTemplate>
-                </ListBox.Resources>
-            </ListBox>
-
-            <!-- 空会话工作台欢迎页 -->
-            <StackPanel
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                MaxWidth="420"
-                Margin="24">
-                <StackPanel.Style>
-                    <Style TargetType="StackPanel">
-                        <Setter Property="Visibility" Value="Visible"/>
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding HasMessages}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-
-                <Border
-                    Width="40"
-                    Height="40"
-                    CornerRadius="{DynamicResource RadiusMd}"
-                    Background="{DynamicResource AccentSoftBrush}"
-                    BorderBrush="{DynamicResource AccentBorderBrush}"
-                    BorderThickness="1"
-                    HorizontalAlignment="Center"
-                    Margin="0,0,0,14">
-                    <Path
-                        Data="M 6,17 L 6,7 L 13,7 C 15.6,7 17,8.4 17,10.6 C 17,12.8 15.6,14.2 13,14.2 L 9.5,14.2 L 9.5,17 M 18,17 L 22,17"
-                        Stroke="{DynamicResource AccentBrush}"
-                        StrokeThickness="2"
-                        StrokeStartLineCap="Square"
-                        StrokeEndLineCap="Square"
-                        Width="26"
-                        Height="24"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"/>
-                </Border>
-
-                <TextBlock
-                    Text="Portal Agent 工作台"
-                    FontSize="{DynamicResource FontSizeHeading}"
-                    FontWeight="SemiBold"
-                    Foreground="{DynamicResource TextPrimaryBrush}"
-                    HorizontalAlignment="Center"/>
-
-                <TextBlock
-                    Text="面向西门子工程场景的桌面智能体终端。先在右上角确认供应商与模型，即可开始对话。"
-                    FontSize="{DynamicResource FontSizeSmall}"
-                    Foreground="{DynamicResource TextMutedBrush}"
-                    TextWrapping="Wrap"
-                    TextAlignment="Center"
-                    LineHeight="20"
-                    Margin="0,8,0,16"/>
-
-                <Border
-                    Background="{DynamicResource SurfaceSecondaryBrush}"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource RadiusSm}"
-                    Padding="12,8"
-                    HorizontalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock
-                            Text="当前活动模型"
-                            FontSize="{DynamicResource FontSizeCaption}"
-                            Foreground="{DynamicResource TextMutedBrush}"
-                            Margin="0,0,8,0"/>
-                        <TextBlock
-                            Text="{Binding ModelName, FallbackValue=未选择模型, TargetNullValue=未选择模型}"
-                            FontFamily="{DynamicResource FontFamilyMono}"
-                            FontSize="{DynamicResource FontSizeCaption}"
-                            FontWeight="SemiBold"
-                            Foreground="{DynamicResource AccentTextBrush}"/>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
+            <uc:ChatWebView x:Name="ChatWebHost" DataContext="{Binding}" />
         </Grid>
 
         <!-- 底部输入区：默认停靠条 / Material 3 & Glass 悬浮输入舱 -->

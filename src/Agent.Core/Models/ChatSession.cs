@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -24,6 +25,9 @@ namespace Agent.Core.Models
         public int SummarizedMessageCount { get; set; }
 
         public List<AgentMessage> Messages { get; set; } = new List<AgentMessage>();
+
+        [JsonIgnore]
+        public object SyncRoot { get; } = new object();
 
 
 
