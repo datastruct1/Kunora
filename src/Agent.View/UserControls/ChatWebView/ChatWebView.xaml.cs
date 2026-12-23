@@ -125,6 +125,7 @@ namespace Agent.View.UserControls
                 _attachedVm.ItemRemoved -= OnItemRemoved;
                 _attachedVm.ScrollToItemRequested -= OnScrollToItemRequested;
                 _attachedVm.PendingRewindChanged -= OnPendingRewindChanged;
+                _attachedVm.RetryableItemChanged -= OnRetryableItemChanged;
                 _attachedVm.PropertyChanged -= OnViewModelPropertyChanged;
             }
 
@@ -138,6 +139,7 @@ namespace Agent.View.UserControls
                 _attachedVm.ItemRemoved += OnItemRemoved;
                 _attachedVm.ScrollToItemRequested += OnScrollToItemRequested;
                 _attachedVm.PendingRewindChanged += OnPendingRewindChanged;
+                _attachedVm.RetryableItemChanged += OnRetryableItemChanged;
                 _attachedVm.PropertyChanged += OnViewModelPropertyChanged;
             }
         }
@@ -235,6 +237,19 @@ namespace Agent.View.UserControls
             });
         }
 
+        private void OnRetryableItemChanged(string sessionId, string itemId)
+        {
+            if (!_isPageReady)
+                return;
+
+            PostJson(new
+            {
+                type = "setRetryableItem",
+                sessionId = sessionId ?? string.Empty,
+                itemId = itemId ?? string.Empty
+            });
+        }
+
         private void OnWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             try
@@ -280,6 +295,23 @@ namespace Agent.View.UserControls
                         _attachedVm?.CancelPendingRewind(sessionId);
                     }));
                 }
+                else if (type == "retry")
+                {
+                    var sessionId = (string)obj["sessionId"] ?? string.Empty;
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _attachedVm?.TriggerRetryFromMessage(sessionId);
+                    }));
+                }
+                else if (type == "editResend")
+                {
+                    var sessionId = (string)obj["sessionId"] ?? string.Empty;
+                    var itemId = (string)obj["itemId"] ?? string.Empty;
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _attachedVm?.EditAndResendFromMessage(sessionId, itemId);
+                    }));
+                }
             }
             catch
             {
@@ -296,7 +328,21 @@ namespace Agent.View.UserControls
                 PushItems(_attachedVm.CurrentSessionId, _attachedVm.ChatMessages);
                 PushRunningState();
                 PushPendingRewindState();
+                PushRetryableState();
             }
+        }
+
+        private void PushRetryableState()
+        {
+            if (!_isPageReady || _attachedVm == null)
+                return;
+
+            PostJson(new
+            {
+                type = "setRetryableItem",
+                sessionId = _attachedVm.CurrentSessionId ?? string.Empty,
+                itemId = _attachedVm.CurrentRetryableUserItemId ?? string.Empty
+            });
         }
 
         private void PushPendingRewindState()
@@ -401,6 +447,7 @@ namespace Agent.View.UserControls
             });
             PushRunningState();
             PushPendingRewindState();
+            PushRetryableState();
         }
 
         private static object MapItem(ChatItemViewModel item)

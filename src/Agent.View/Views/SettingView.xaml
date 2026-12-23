@@ -1264,7 +1264,7 @@
                             CornerRadius="{DynamicResource RadiusSm}"
                             Padding="14,10">
                             <TextBlock
-                                Text="提示：审批策略切换后立即生效，无需重启软件。日常使用时也可以在主界面底部状态栏一键切换「本次授权 / 完全授权」。"
+                                Text="提示：此处设置作为默认全局策略，切换后立即生效。日常使用时也可以在各对话输入框下方快捷栏独立切换该对话的「本次授权 / 完全授权」。"
                                 FontSize="{DynamicResource FontSizeCaption}"
                                 Foreground="{DynamicResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"

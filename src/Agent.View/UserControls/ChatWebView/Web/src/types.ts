@@ -61,7 +61,8 @@ export type HostMessage =
   | { type: 'removeItem'; sessionId: string; id: string }
   | { type: 'setRunning'; sessionId: string; isRunning: boolean }
   | { type: 'scrollToItem'; sessionId: string; id: string }
-  | { type: 'setPendingRewind'; sessionId: string; itemId: string };
+  | { type: 'setPendingRewind'; sessionId: string; itemId: string }
+  | { type: 'setRetryableItem'; sessionId: string; itemId: string };
 
 declare global {
   interface Window {

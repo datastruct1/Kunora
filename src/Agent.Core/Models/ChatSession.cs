@@ -28,8 +28,14 @@ namespace Agent.Core.Models
         public string Summary { get; set; } = string.Empty;
         /// <summary>已经被纳入 Summary 的历史消息条数（游标位置）。</summary>
         public int SummarizedMessageCount { get; set; }
+        /// <summary>当前会话累计上下文压缩次数。</summary>
+        public int CompactionCount { get; set; }
+        /// <summary>当前会话独立的工具审批策略（为空时跟随全局设置）。</summary>
+        public string ApprovalMode { get; set; } = string.Empty;
         public int LastPromptTokens { get; set; }
         public int LastCompletionTokens { get; set; }
+        /// <summary>当前会话累计消耗总 Token 数（历次请求输入+输出累加）。</summary>
+        public long TotalTokensConsumed { get; set; }
         /// <summary>当前会话绑定的工作区根目录（为空表示未绑定）。</summary>
         public string WorkspacePath { get; set; } = string.Empty;
         /// <summary>当前会话的任务执行计划步骤列表。</summary>

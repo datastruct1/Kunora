@@ -1,4 +1,5 @@
 ﻿using Agent.Core.Models;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,6 +7,22 @@ using System.Text;
 
 namespace Agent.Core.Agent
 {
+    public sealed class ContextBreakdown
+    {
+        public int MaxTokens { get; set; }
+        public int UsedTokens { get; set; }
+        public int CompactionCount { get; set; }
+        public int SummarizedMessageCount { get; set; }
+        public int ActiveMessageCount { get; set; }
+        public int ToolCount { get; set; }
+        public int SystemAndRulesTokens { get; set; }
+        public int SummaryTokens { get; set; }
+        public int ToolsTokens { get; set; }
+        public int UserMessageTokens { get; set; }
+        public int AssistantMessageTokens { get; set; }
+        public int ToolResultTokens { get; set; }
+    }
+
     public class ContextManager
     {
         public int MaxContextTokens { get; set; } = 64000;      // 统一上限（后续可接入设置页）
@@ -111,6 +128,78 @@ namespace Agent.Core.Agent
 
                 return total;
             }
+        }
+
+        public ContextBreakdown AnalyzeBreakdown(ChatSession session, IReadOnlyList<ToolDefinition> tools)
+        {
+            var breakdown = new ContextBreakdown
+            {
+                MaxTokens = Math.Max(1, MaxContextTokens)
+            };
+
+            if (tools != null)
+            {
+                breakdown.ToolCount = tools.Count;
+                var toolTokens = 0;
+                foreach (var tool in tools)
+                {
+                    if (tool == null)
+                        continue;
+                    toolTokens += 12;
+                    toolTokens += EstimateTokens(tool.Name);
+                    toolTokens += EstimateTokens(tool.Description);
+                    if (tool.ParametersSchema != null)
+                    {
+                        toolTokens += EstimateTokens(tool.ParametersSchema.ToString(Formatting.None));
+                    }
+                }
+                breakdown.ToolsTokens = toolTokens;
+            }
+
+            if (session == null)
+            {
+                breakdown.UsedTokens = breakdown.ToolsTokens;
+                return breakdown;
+            }
+
+            lock (session.SyncRoot)
+            {
+                var startIndex = GetStartIndex(session);
+                var totalCount = session.Messages.Count;
+                breakdown.CompactionCount = session.CompactionCount;
+                breakdown.SummarizedMessageCount = startIndex;
+                breakdown.ActiveMessageCount = Math.Max(0, totalCount - startIndex);
+                breakdown.SystemAndRulesTokens = EstimateTokens(BuildSystemPromptWithoutSummary(session));
+                breakdown.SummaryTokens = EstimateTokens(session.Summary);
+
+                for (int i = startIndex; i < totalCount; i++)
+                {
+                    var msg = PrepareMessageForRequest(session.Messages[i], i, totalCount);
+                    if (msg == null)
+                        continue;
+
+                    var tokens = EstimateMessageTokens(msg);
+                    if (msg.Role == AgentRole.User)
+                        breakdown.UserMessageTokens += tokens;
+                    else if (msg.Role == AgentRole.Assistant)
+                        breakdown.AssistantMessageTokens += tokens;
+                    else if (msg.Role == AgentRole.Tool)
+                        breakdown.ToolResultTokens += tokens;
+                }
+
+                var estimatedTotal = breakdown.SystemAndRulesTokens +
+                                     breakdown.SummaryTokens +
+                                     breakdown.ToolsTokens +
+                                     breakdown.UserMessageTokens +
+                                     breakdown.AssistantMessageTokens +
+                                     breakdown.ToolResultTokens;
+
+                breakdown.UsedTokens = session.LastPromptTokens > 0
+                    ? session.LastPromptTokens
+                    : estimatedTotal;
+            }
+
+            return breakdown;
         }
 
         public List<AgentMessage> BuildRequestMessage(ChatSession session)

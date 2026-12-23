@@ -6,10 +6,13 @@ interface MessageItemProps {
   item: ChatItem;
   onRewind?: (itemId: string) => void;
   onCancelRewind?: () => void;
+  onRetry?: () => void;
+  onEditResend?: (itemId: string) => void;
   onPreviewImage?: (img: ChatImage) => void;
   disableRewind?: boolean;
   isRewindTarget?: boolean;
   isRewindDimmed?: boolean;
+  isRetryable?: boolean;
 }
 
 function formatDuration(seconds: number): string {
@@ -23,7 +26,18 @@ function formatDuration(seconds: number): string {
 }
 
 export const MessageItem: React.FC<MessageItemProps> = React.memo(
-  ({ item, onRewind, onCancelRewind, onPreviewImage, disableRewind, isRewindTarget, isRewindDimmed }) => {
+  ({
+    item,
+    onRewind,
+    onCancelRewind,
+    onRetry,
+    onEditResend,
+    onPreviewImage,
+    disableRewind,
+    isRewindTarget,
+    isRewindDimmed,
+    isRetryable
+  }) => {
     const [expanded, setExpanded] = useState(false);
     const livePreRef = useRef<HTMLPreElement | null>(null);
     const rewindClass = `${isRewindDimmed ? ' msg-rewind-dimmed' : ''}${
@@ -89,6 +103,26 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(
             </div>
           )}
           <div className="msg-user-text">{item.content}</div>
+          {isRetryable && !disableRewind && !isRewindTarget && (
+            <div className="msg-terminated-actions">
+              <button
+                type="button"
+                className="msg-action-pill primary"
+                title="使用相同内容重新发送"
+                onClick={onRetry}
+              >
+                ↻ 重试
+              </button>
+              <button
+                type="button"
+                className="msg-action-pill"
+                title="将此消息放回输入框，修改后重新发送"
+                onClick={() => onEditResend?.(item.id)}
+              >
+                ✎ 重新输入
+              </button>
+            </div>
+          )}
         </div>
       );
     }

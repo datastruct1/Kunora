@@ -44,6 +44,7 @@ export const App: React.FC = () => {
   const [modelName, setModelName] = useState('未选择模型');
   const [isRunning, setIsRunning] = useState(false);
   const [pendingRewindItemId, setPendingRewindItemId] = useState('');
+  const [retryableItemId, setRetryableItemId] = useState('');
   const [lightboxImage, setLightboxImage] = useState<ChatImage | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoScrollRef = useRef(true);
@@ -64,6 +65,21 @@ export const App: React.FC = () => {
     window.chrome?.webview?.postMessage({
       type: 'cancelRewind',
       sessionId: activeSessionIdRef.current
+    });
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    window.chrome?.webview?.postMessage({
+      type: 'retry',
+      sessionId: activeSessionIdRef.current
+    });
+  }, []);
+
+  const handleEditResend = useCallback((itemId: string) => {
+    window.chrome?.webview?.postMessage({
+      type: 'editResend',
+      sessionId: activeSessionIdRef.current,
+      itemId
     });
   }, []);
 
@@ -158,6 +174,7 @@ export const App: React.FC = () => {
           activeSessionIdRef.current = msg.sessionId || '';
           autoScrollRef.current = true;
           setPendingRewindItemId('');
+          setRetryableItemId('');
           setItems(msg.items || []);
           break;
         case 'upsertItem':
@@ -190,6 +207,10 @@ export const App: React.FC = () => {
         case 'setPendingRewind':
           if (msg.sessionId !== activeSessionIdRef.current) break;
           setPendingRewindItemId(msg.itemId || '');
+          break;
+        case 'setRetryableItem':
+          if (msg.sessionId !== activeSessionIdRef.current) break;
+          setRetryableItemId(msg.itemId || '');
           break;
         case 'scrollToItem': {
           if (msg.sessionId !== activeSessionIdRef.current) break;
@@ -302,10 +323,13 @@ export const App: React.FC = () => {
               item={item}
               onRewind={handleRewind}
               onCancelRewind={handleCancelRewind}
+              onRetry={handleRetry}
+              onEditResend={handleEditResend}
               onPreviewImage={setLightboxImage}
               disableRewind={isRunning}
               isRewindTarget={idx === pendingIdx}
               isRewindDimmed={pendingIdx >= 0 && idx >= pendingIdx}
+              isRetryable={item.id === retryableItemId}
             />
           </React.Fragment>
         ))}

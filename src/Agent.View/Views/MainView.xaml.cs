@@ -54,11 +54,11 @@ namespace Agent.View.Views
                 return;
 
             var compactVisibility = width < 580 ? Visibility.Collapsed : Visibility.Visible;
-            StatusShortcutHint.Visibility = compactVisibility;
-            ContextLabelText.Visibility = compactVisibility;
-            ContextProgressBar.Visibility = compactVisibility;
-            QuickReasoningLabel.Visibility = compactVisibility;
-            QuickModelLabel.Visibility = width < 500 ? Visibility.Collapsed : Visibility.Visible;
+            if (ComposerShortcutHint != null)
+                ComposerShortcutHint.Visibility = compactVisibility;
+            if (QuickReasoningLabel != null)
+                QuickReasoningLabel.Visibility = compactVisibility;
+            
         }
 
         private void ApplySidebarState(bool open, bool immediate = false)
@@ -128,12 +128,29 @@ namespace Agent.View.Views
                 return;
 
             if (_attachedVm != null)
+            {
                 _attachedVm.PropertyChanged -= OnViewModelPropertyChanged;
+                _attachedVm.FocusComposerRequested -= OnFocusComposerRequested;
+            }
 
             _attachedVm = vm;
 
             if (_attachedVm != null)
+            {
                 _attachedVm.PropertyChanged += OnViewModelPropertyChanged;
+                _attachedVm.FocusComposerRequested += OnFocusComposerRequested;
+            }
+        }
+
+        private void OnFocusComposerRequested()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ComposerTextBox == null)
+                    return;
+                ComposerTextBox.Focus();
+                ComposerTextBox.CaretIndex = ComposerTextBox.Text?.Length ?? 0;
+            }));
         }
 
         private void OnViewModelPropertyChanged(object sender, PropertyChangedEventArgs e)

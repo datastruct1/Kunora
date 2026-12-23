@@ -22,6 +22,7 @@ namespace Agent.Core.Agent
 
         public int MaxSteps { get; set; } = 50;
         public ContextManager ContextManager { get; } = new ContextManager();
+        public ToolRegistry Tools => _tools;
         public AgentRunner(ILlmClient llm, ToolRegistry tools, IToolApprovalService toolApprovalService = null)
         {
             _llm = llm ?? throw new ArgumentNullException(nameof(llm));
@@ -123,9 +124,10 @@ namespace Agent.Core.Agent
                     }
                     else if (ev.Type == LlmStreamEventType.Usage && (ev.PromptTokens > 0 || ev.CompletionTokens > 0))
                     {
-                        if (ev.PromptTokens > 0)
+                        lock (session.SyncRoot)
                         {
-                            lock (session.SyncRoot)
+                            session.TotalTokensConsumed += ev.PromptTokens + ev.CompletionTokens;
+                            if (ev.PromptTokens > 0)
                             {
                                 session.LastPromptTokens = ev.PromptTokens;
                                 session.LastCompletionTokens = ev.CompletionTokens;
@@ -335,9 +337,10 @@ namespace Agent.Core.Agent
                 }
                 else if (ev.Type == LlmStreamEventType.Usage && (ev.PromptTokens > 0 || ev.CompletionTokens > 0))
                 {
-                    if (ev.PromptTokens > 0)
+                    lock (session.SyncRoot)
                     {
-                        lock (session.SyncRoot)
+                        session.TotalTokensConsumed += ev.PromptTokens + ev.CompletionTokens;
+                        if (ev.PromptTokens > 0)
                         {
                             session.LastPromptTokens = ev.PromptTokens;
                             session.LastCompletionTokens = ev.CompletionTokens;
@@ -427,6 +430,7 @@ namespace Agent.Core.Agent
             {
                 session.Summary = newSummary;
                 session.SummarizedMessageCount = splitIndex;
+                session.CompactionCount++;
                 session.LastPromptTokens = 0;
                 session.LastCompletionTokens = 0;
             }

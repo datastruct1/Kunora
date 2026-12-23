@@ -14,7 +14,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
@@ -187,6 +189,14 @@ namespace Agent.View.ViewModels
         public string FileName => Model?.FileName ?? "image.png";
     }
 
+    public sealed class ContextBreakdownItemViewModel
+    {
+        public string Label { get; set; } = string.Empty;
+        public string TokensText { get; set; } = "0";
+        public string PercentText { get; set; } = "0%";
+        public double BarPercent { get; set; }
+    }
+
     public class MainViewModel : ViewModelBase, IDisposable
     {
         private sealed class SessionRuntimeState
@@ -206,6 +216,9 @@ namespace Agent.View.ViewModels
             public string PendingRewindItemId { get; set; } = string.Empty;
             public int PendingRewindTurnNumber { get; set; }
             public string DraftBeforeRewind { get; set; } = string.Empty;
+            public string RetryableUserItemId { get; set; } = string.Empty;
+            public int TurnTotalTokensReported { get; set; }
+            public int TurnEstimatedPromptTokens { get; set; }
             public List<PendingImageViewModel> PendingImages { get; } = new List<PendingImageViewModel>();
             public Stopwatch TurnStopwatch { get; set; }
             public Stopwatch GenerationStopwatch { get; set; }
@@ -231,6 +244,7 @@ namespace Agent.View.ViewModels
         private bool _isSwitchingSession;
         private bool _isSyncingQuickModel;
         private bool _isContextLimitFromProvider;
+        private string _lastGlobalApprovalMode = string.Empty;
 
         public MainViewModel(
             AgentRunner agentRunner,
@@ -251,14 +265,16 @@ namespace Agent.View.ViewModels
             SettingViewModel.SelectedModels.CollectionChanged += (s, e) => RefreshQuickModels();
 
             _settingStore.ActiveSettingChanged += OnActiveSettingChanged;
+            _lastGlobalApprovalMode = _settingStore.Load().ApprovalMode ?? string.Empty;
             RefreshModel();
             RefreshQuickModels();
             RefreshApprovalMode();
-            ApplyActiveModelContextLimit(_settingStore.Load());
 
             ChatMessages = new ObservableCollection<ChatItemViewModel>();
             HistoryNodes = new ObservableCollection<HistoryNodeViewModel>();
             PendingImages = new ObservableCollection<PendingImageViewModel>();
+            ContextBreakdownItems = new ObservableCollection<ContextBreakdownItemViewModel>();
+            ApplyActiveModelContextLimit(_settingStore.Load());
             _metricsTimer = new DispatcherTimer
             {
                 Interval = TimeSpan.FromMilliseconds(250)
@@ -301,6 +317,7 @@ namespace Agent.View.ViewModels
             CancelRewindCommand = new RelayCommand(
                 () => CancelPendingRewind(), () => HasPendingRewind);
             RemovePendingImageCommand = new RelayCommand<PendingImageViewModel>(RemovePendingImage);
+            ToggleContextPopupCommand = new RelayCommand(ToggleContextPopup);
 
             LoadInitialSession();
         }
@@ -311,6 +328,8 @@ namespace Agent.View.ViewModels
         public event Action<string, string> ItemRemoved;
         public event Action<string, string> ScrollToItemRequested;
         public event Action<string, string> PendingRewindChanged;
+        public event Action<string, string> RetryableItemChanged;
+        public event Action FocusComposerRequested;
 
         public string CurrentSessionId => _currentSession?.Id ?? string.Empty;
 
@@ -345,10 +364,60 @@ namespace Agent.View.ViewModels
         public ObservableCollection<ChatItemViewModel> ChatMessages { get; }
         public ObservableCollection<HistoryNodeViewModel> HistoryNodes { get; }
         public ObservableCollection<PendingImageViewModel> PendingImages { get; }
+        public ObservableCollection<ContextBreakdownItemViewModel> ContextBreakdownItems { get; }
 
         private const int MaxPendingImages = 6;
 
         public bool HasPendingImages => PendingImages.Count > 0;
+
+        private bool _isContextPopupOpen;
+        public bool IsContextPopupOpen
+        {
+            get => _isContextPopupOpen;
+            set => SetProperty(ref _isContextPopupOpen, value, nameof(IsContextPopupOpen));
+        }
+
+        private Geometry _contextRingArcGeometry = Geometry.Empty;
+        public Geometry ContextRingArcGeometry
+        {
+            get => _contextRingArcGeometry;
+            private set => SetProperty(ref _contextRingArcGeometry, value, nameof(ContextRingArcGeometry));
+        }
+
+        private string _contextPercentLabel = "0%";
+        public string ContextPercentLabel
+        {
+            get => _contextPercentLabel;
+            private set => SetProperty(ref _contextPercentLabel, value, nameof(ContextPercentLabel));
+        }
+
+        private int _contextUsageLevel;
+        public int ContextUsageLevel
+        {
+            get => _contextUsageLevel;
+            private set => SetProperty(ref _contextUsageLevel, value, nameof(ContextUsageLevel));
+        }
+
+        private string _contextPopupSummary = string.Empty;
+        public string ContextPopupSummary
+        {
+            get => _contextPopupSummary;
+            private set => SetProperty(ref _contextPopupSummary, value, nameof(ContextPopupSummary));
+        }
+
+        private string _contextPopupSourceLabel = "模型默认";
+        public string ContextPopupSourceLabel
+        {
+            get => _contextPopupSourceLabel;
+            private set => SetProperty(ref _contextPopupSourceLabel, value, nameof(ContextPopupSourceLabel));
+        }
+
+        private string _contextTotalConsumedText = "0 tokens";
+        public string ContextTotalConsumedText
+        {
+            get => _contextTotalConsumedText;
+            private set => SetProperty(ref _contextTotalConsumedText, value, nameof(ContextTotalConsumedText));
+        }
 
         private string _currentRunMetricsText = string.Empty;
         public string CurrentRunMetricsText
@@ -357,20 +426,15 @@ namespace Agent.View.ViewModels
             private set => SetProperty(ref _currentRunMetricsText, value, nameof(CurrentRunMetricsText));
         }
 
-        private string _statusMetricsText = string.Empty;
-        public string StatusMetricsText
+        public string CurrentRetryableUserItemId
         {
-            get => _statusMetricsText;
-            private set
+            get
             {
-                if (SetProperty(ref _statusMetricsText, value, nameof(StatusMetricsText)))
-                {
-                    OnPropertyChanged(nameof(HasStatusMetrics));
-                }
+                if (_currentSession != null && _sessionStates.TryGetValue(_currentSession.Id, out var state))
+                    return state.RetryableUserItemId ?? string.Empty;
+                return string.Empty;
             }
         }
-
-        public bool HasStatusMetrics => !string.IsNullOrEmpty(StatusMetricsText);
 
         public bool HasHistoryNodes => HistoryNodes.Count > 0;
 
@@ -580,6 +644,8 @@ namespace Agent.View.ViewModels
             }
         }
 
+        public string ActiveSessionStatusText => IsSending ? CurrentActivityText : "就绪";
+
         private bool _isSettingsOpen;
         public bool IsSettingsOpen
         {
@@ -643,6 +709,7 @@ namespace Agent.View.ViewModels
         public ICommand RewindToHistoryNodeCommand { get; }
         public ICommand CancelRewindCommand { get; }
         public ICommand RemovePendingImageCommand { get; }
+        public ICommand ToggleContextPopupCommand { get; }
 
         public bool CanUndoLastChanges
         {
@@ -705,6 +772,7 @@ namespace Agent.View.ViewModels
             }
 
             var llmOptions = setting.ToLlmOptions();
+            llmOptions.ApprovalMode = ResolveSessionApprovalMode(targetSession, setting);
 
             if (!string.IsNullOrWhiteSpace(state.PendingRewindItemId))
             {
@@ -732,7 +800,8 @@ namespace Agent.View.ViewModels
                 targetSession.Messages.Add(userMessage);
                 msgCount = targetSession.Messages.Count;
             }
-            AddDisplayItem(state, new ChatMessageViewModel(userMessage));
+            var userVm = new ChatMessageViewModel(userMessage);
+            AddDisplayItem(state, userVm);
 
             if (msgCount == 1)
             {
@@ -746,7 +815,7 @@ namespace Agent.View.ViewModels
                 RefreshContextUsage();
             }
 
-            await RunTurnAsync(targetItem, targetSession, state, llmOptions);
+            await RunTurnAsync(targetItem, targetSession, state, llmOptions, userVm.Id);
         }
 
         private bool CanRetryLast()
@@ -806,11 +875,13 @@ namespace Agent.View.ViewModels
             }
 
             var lastUserVmIdx = -1;
+            string retryUserItemId = string.Empty;
             for (int i = state.DisplayItems.Count - 1; i >= 0; i--)
             {
                 if (state.DisplayItems[i] is ChatMessageViewModel cm && cm.IsUser)
                 {
                     lastUserVmIdx = i;
+                    retryUserItemId = cm.Id;
                     break;
                 }
             }
@@ -828,22 +899,32 @@ namespace Agent.View.ViewModels
                 RefreshContextUsage();
             }
 
-            await RunTurnAsync(targetItem, targetSession, state, setting.ToLlmOptions());
+            var retryOptions = setting.ToLlmOptions();
+            retryOptions.ApprovalMode = ResolveSessionApprovalMode(targetSession, setting);
+            await RunTurnAsync(targetItem, targetSession, state, retryOptions, retryUserItemId);
         }
 
         private async Task RunTurnAsync(
             SessionItemViewModel targetItem,
             ChatSession targetSession,
             SessionRuntimeState state,
-            LlmOptions llmOptions)
+            LlmOptions llmOptions,
+            string turnUserItemId)
         {
             state.IsRunning = true;
             state.IsExecutingTool = false;
             state.LastCheckpoint = null;
+            state.RetryableUserItemId = string.Empty;
             state.TurnStopwatch = Stopwatch.StartNew();
             state.GenerationStopwatch = null;
             state.StreamedOutputChars = 0;
             state.ReportedCompletionTokens = 0;
+            state.TurnTotalTokensReported = 0;
+            state.TurnEstimatedPromptTokens = _agentRunner.ContextManager.EstimateSessionTokens(targetSession);
+            if (IsActiveSession(targetSession.Id))
+            {
+                RetryableItemChanged?.Invoke(targetSession.Id, string.Empty);
+            }
             targetItem.IsRunning = true;
             SetSessionRunningStatus(targetItem, "正在连接模型...");
             UpdateRunningIndicators();
@@ -854,6 +935,7 @@ namespace Agent.View.ViewModels
             ChatMessageViewModel activeAssistantVm = null;
             ToolCallItemViewModel activeToolVm = null;
             var isCompleted = false;
+            var turnFailedOrStopped = false;
             var checkpoint = new FileCheckpointTracker();
 
             var progress = new Progress<AgentEvent>(ev =>
@@ -959,6 +1041,15 @@ namespace Agent.View.ViewModels
                         {
                             state.ReportedCompletionTokens += ev.CompletionTokens;
                         }
+                        if (ev.PromptTokens + ev.CompletionTokens > 0)
+                        {
+                            state.TurnTotalTokensReported += ev.PromptTokens + ev.CompletionTokens;
+                        }
+                        if (IsActiveSession(targetSession.Id))
+                        {
+                            RefreshRunMetrics();
+                            RefreshContextUsage();
+                        }
                         break;
 
                     case AgentEventType.ApprovalWaiting:
@@ -1020,6 +1111,7 @@ namespace Agent.View.ViewModels
             }
             catch (OperationCanceledException)
             {
+                turnFailedOrStopped = true;
                 var userCancelled = cts.IsCancellationRequested;
                 if (activeAssistantVm == null)
                 {
@@ -1033,6 +1125,7 @@ namespace Agent.View.ViewModels
             }
             catch (Exception ex)
             {
+                turnFailedOrStopped = true;
                 System.Diagnostics.Debug.WriteLine(ex);
                 var reason = string.IsNullOrWhiteSpace(ex.Message) ? "请重试" : ex.Message;
                 if (activeAssistantVm == null)
@@ -1068,6 +1161,9 @@ namespace Agent.View.ViewModels
                     : 0.0;
 
                 state.LastCheckpoint = checkpoint.HasChanges ? checkpoint : null;
+                state.RetryableUserItemId = turnFailedOrStopped && !string.IsNullOrEmpty(turnUserItemId)
+                    ? turnUserItemId
+                    : string.Empty;
                 targetItem.IsRunning = false;
                 SetSessionRunningStatus(targetItem, string.Empty);
 
@@ -1113,6 +1209,7 @@ namespace Agent.View.ViewModels
                 NotifyUndoStateChanged();
                 if (IsActiveSession(targetSession.Id))
                 {
+                    RetryableItemChanged?.Invoke(targetSession.Id, state.RetryableUserItemId);
                     RefreshContextUsage();
                 }
             }
@@ -1442,6 +1539,7 @@ namespace Agent.View.ViewModels
             }
             RefreshRunMetrics();
             OnPropertyChanged(nameof(CurrentActivityText));
+            OnPropertyChanged(nameof(ActiveSessionStatusText));
             OnPropertyChanged(nameof(StatusText));
             CommandManager.InvalidateRequerySuggested();
         }
@@ -1451,7 +1549,6 @@ namespace Agent.View.ViewModels
             if (_currentSession == null || !_sessionStates.TryGetValue(_currentSession.Id, out var state))
             {
                 CurrentRunMetricsText = string.Empty;
-                StatusMetricsText = string.Empty;
                 return;
             }
 
@@ -1471,28 +1568,15 @@ namespace Agent.View.ViewModels
                 if (speed > 0.1)
                 {
                     CurrentRunMetricsText = $"{speed:0.0} tok/s · 已运行 {durationText}";
-                    StatusMetricsText = $"运行 {durationText} · {speed:0.0} tok/s";
                 }
                 else
                 {
                     CurrentRunMetricsText = $"已运行 {durationText}";
-                    StatusMetricsText = $"运行 {durationText}";
                 }
             }
             else
             {
                 CurrentRunMetricsText = string.Empty;
-                if (state.LastTurnDurationSeconds > 0.05)
-                {
-                    var durationText = FormatDuration(state.LastTurnDurationSeconds);
-                    StatusMetricsText = state.LastTurnTokensPerSec > 0.1
-                        ? $"耗时 {durationText} · {state.LastTurnTokensPerSec:0.0} tok/s"
-                        : $"耗时 {durationText}";
-                }
-                else
-                {
-                    StatusMetricsText = string.Empty;
-                }
             }
         }
 
@@ -1517,6 +1601,7 @@ namespace Agent.View.ViewModels
             if (ReferenceEquals(SelectedSession, item))
             {
                 OnPropertyChanged(nameof(CurrentActivityText));
+                OnPropertyChanged(nameof(ActiveSessionStatusText));
                 OnPropertyChanged(nameof(StatusText));
             }
         }
@@ -1561,6 +1646,7 @@ namespace Agent.View.ViewModels
 
                 SessionRendered?.Invoke(item.Model.Id, ChatMessages);
                 RefreshWorkspaceDisplay();
+                RefreshApprovalMode();
                 RefreshPlanFromSession(item.Model);
                 RefreshHistoryNodes();
                 SyncPendingRewindUi(state);
@@ -1568,6 +1654,7 @@ namespace Agent.View.ViewModels
                 UpdateRunningIndicators();
                 RefreshRunMetrics();
                 NotifyUndoStateChanged();
+                RetryableItemChanged?.Invoke(item.Model.Id, state.RetryableUserItemId);
                 RefreshContextUsage();
             }
             finally
@@ -1728,17 +1815,49 @@ namespace Agent.View.ViewModels
 
         private void OnActiveSettingChanged(object sender, EventArgs e)
         {
+            var latest = _settingStore.Load();
+            var latestGlobalMode = latest.ApprovalMode ?? string.Empty;
+            if (!string.Equals(latestGlobalMode, _lastGlobalApprovalMode, StringComparison.Ordinal))
+            {
+                _lastGlobalApprovalMode = latestGlobalMode;
+                if (_currentSession != null)
+                {
+                    lock (_currentSession.SyncRoot)
+                    {
+                        _currentSession.ApprovalMode = string.Empty;
+                    }
+                    _sessionStore.Save(_currentSession);
+                }
+            }
+
             RefreshModel();
             RefreshQuickModels();
             RefreshApprovalMode();
-            ApplyActiveModelContextLimit(_settingStore.Load());
+            ApplyActiveModelContextLimit(latest);
+        }
+
+        private static ToolApprovalMode ResolveSessionApprovalMode(ChatSession session, AiSetting setting)
+        {
+            string raw = null;
+            if (session != null)
+            {
+                lock (session.SyncRoot)
+                {
+                    raw = session.ApprovalMode;
+                }
+            }
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                raw = setting?.ApprovalMode;
+            }
+            ToolApprovalMode mode;
+            return Enum.TryParse(raw, true, out mode) ? mode : ToolApprovalMode.AskEveryTime;
         }
 
         private void RefreshApprovalMode()
         {
-            var raw = _settingStore.Load().ApprovalMode;
-            ToolApprovalMode mode;
-            IsFullAutoApproval = Enum.TryParse(raw, true, out mode) && mode == ToolApprovalMode.FullAuto;
+            var mode = ResolveSessionApprovalMode(_currentSession, _settingStore.Load());
+            IsFullAutoApproval = mode == ToolApprovalMode.FullAuto;
         }
 
         private void ToggleApprovalMode()
@@ -1747,11 +1866,36 @@ namespace Agent.View.ViewModels
                 ? nameof(ToolApprovalMode.AskEveryTime)
                 : nameof(ToolApprovalMode.FullAuto);
 
+            if (_currentSession != null)
+            {
+                lock (_currentSession.SyncRoot)
+                {
+                    _currentSession.ApprovalMode = nextMode;
+                }
+                _sessionStore.Save(_currentSession);
+                RefreshApprovalMode();
+                return;
+            }
+
             SaveActiveSettingUpdate(target =>
             {
                 target.ApprovalMode = nextMode;
             });
             SettingViewModel.RefreshFromStore();
+        }
+
+        public void TriggerRetryFromMessage(string sessionId)
+        {
+            if (string.IsNullOrWhiteSpace(sessionId) || !IsActiveSession(sessionId) || !CanRetryLast())
+                return;
+
+            var _ = RetryLastAsync();
+        }
+
+        public void EditAndResendFromMessage(string sessionId, string itemId)
+        {
+            StageRewindToUserMessage(sessionId, itemId);
+            FocusComposerRequested?.Invoke();
         }
 
         private void JumpToHistoryNode(HistoryNodeViewModel node)
@@ -1869,6 +2013,7 @@ namespace Agent.View.ViewModels
 
             SyncPendingRewindUi(state);
             ScrollToItemRequested?.Invoke(state.Session.Id, itemId);
+            FocusComposerRequested?.Invoke();
         }
 
         public void CancelPendingRewind(string sessionId = null)
@@ -1972,9 +2117,11 @@ namespace Agent.View.ViewModels
 
             state.DisplayItems.RemoveRange(itemIdx, state.DisplayItems.Count - itemIdx);
             state.LastCheckpoint = null;
+            state.RetryableUserItemId = string.Empty;
 
             if (IsActiveSession(state.Session.Id))
             {
+                RetryableItemChanged?.Invoke(state.Session.Id, string.Empty);
                 ChatMessages.Clear();
                 foreach (var vm in state.DisplayItems)
                 {
@@ -2163,44 +2310,136 @@ namespace Agent.View.ViewModels
             return tokens.ToString();
         }
 
+        private void ToggleContextPopup()
+        {
+            if (!IsContextPopupOpen)
+            {
+                RefreshContextUsage();
+            }
+            IsContextPopupOpen = !IsContextPopupOpen;
+        }
+
+        private static Geometry BuildRingArcGeometry(double percent)
+        {
+            var clamped = Math.Max(0.0, Math.Min(100.0, percent));
+            if (clamped <= 0.1)
+                return Geometry.Empty;
+
+            const double cx = 9.0;
+            const double cy = 9.0;
+            const double r = 7.0;
+
+            if (clamped >= 99.9)
+            {
+                var full = new EllipseGeometry(new Point(cx, cy), r, r);
+                full.Freeze();
+                return full;
+            }
+
+            var angleRad = (clamped / 100.0 * 360.0 - 90.0) * Math.PI / 180.0;
+            var start = new Point(cx, cy - r);
+            var end = new Point(cx + r * Math.Cos(angleRad), cy + r * Math.Sin(angleRad));
+            var isLargeArc = clamped > 50.0;
+
+            var figure = new PathFigure
+            {
+                StartPoint = start,
+                IsClosed = false,
+                IsFilled = false
+            };
+            figure.Segments.Add(new ArcSegment(
+                end,
+                new Size(r, r),
+                0.0,
+                isLargeArc,
+                SweepDirection.Clockwise,
+                true));
+
+            var geometry = new PathGeometry();
+            geometry.Figures.Add(figure);
+            geometry.Freeze();
+            return geometry;
+        }
+
         private void RefreshContextUsage()
         {
-            var maxTokens = Math.Max(1, _agentRunner.ContextManager.MaxContextTokens);
+            var breakdown = _agentRunner.ContextManager.AnalyzeBreakdown(
+                _currentSession,
+                _agentRunner.Tools.GetDefinitions());
+            var maxTokens = Math.Max(1, breakdown.MaxTokens);
             var maxLabel = FormatTokenLimit(maxTokens);
             var sourceLabel = _isContextLimitFromProvider ? "供应商接口" : "模型默认";
 
-            if (_currentSession == null)
-            {
-                ContextUsageText = $"0 / {maxLabel}";
-                ContextUsagePercent = 0;
-                ContextUsageToolTip = $"当前会话估算上下文长度（上限 {maxLabel}，{sourceLabel}）";
-                return;
-            }
+            ContextPopupSourceLabel = sourceLabel;
+            ContextPopupSummary = $"已压缩 {breakdown.CompactionCount} 次 · 已归档 {breakdown.SummarizedMessageCount} 条 · 活跃 {breakdown.ActiveMessageCount} 条 · 已加载 {breakdown.ToolCount} 个工具/技能";
 
-            int lastPromptTokens;
-            int lastCompletionTokens;
-            lock (_currentSession.SyncRoot)
-            {
-                lastPromptTokens = _currentSession.LastPromptTokens;
-                lastCompletionTokens = _currentSession.LastCompletionTokens;
-            }
-
-            int displayTokens;
-            if (lastPromptTokens > 0)
-            {
-                displayTokens = lastPromptTokens;
-                ContextUsageToolTip = $"接口真实统计：输入 {lastPromptTokens} / 输出 {lastCompletionTokens} tokens（上限 {maxLabel}，{sourceLabel}）";
-            }
-            else
-            {
-                displayTokens = _agentRunner.ContextManager.EstimateSessionTokens(_currentSession);
-                ContextUsageToolTip = $"本地估算上下文长度：约 {displayTokens} tokens（上限 {maxLabel}，{sourceLabel}）";
-            }
+            var displayTokens = breakdown.UsedTokens;
+            var percent = Math.Min(100.0, displayTokens * 100.0 / maxTokens);
+            ContextUsagePercent = percent;
+            ContextRingArcGeometry = BuildRingArcGeometry(percent);
+            ContextPercentLabel = $"{Math.Round(percent):0}%";
+            ContextUsageLevel = percent >= 90.0 ? 2 : (percent >= 75.0 ? 1 : 0);
 
             ContextUsageText = displayTokens >= 1000
                 ? $"{displayTokens / 1000.0:0.0}k / {maxLabel}"
                 : $"{displayTokens} / {maxLabel}";
-            ContextUsagePercent = Math.Min(100.0, displayTokens * 100.0 / maxTokens);
+
+            if (_currentSession == null)
+            {
+                ContextTotalConsumedText = "0 tokens";
+                ContextUsageToolTip = $"点击查看上下文构成（上限 {maxLabel}，{sourceLabel}）";
+            }
+            else
+            {
+                int lastPromptTokens;
+                int lastCompletionTokens;
+                long totalConsumed;
+                lock (_currentSession.SyncRoot)
+                {
+                    lastPromptTokens = _currentSession.LastPromptTokens;
+                    lastCompletionTokens = _currentSession.LastCompletionTokens;
+                    totalConsumed = _currentSession.TotalTokensConsumed;
+                }
+                if (totalConsumed <= 0 &&
+                    _sessionStates.TryGetValue(_currentSession.Id, out var runtimeState) &&
+                    runtimeState.TurnTotalTokensReported > 0)
+                {
+                    totalConsumed = runtimeState.TurnTotalTokensReported;
+                }
+                ContextTotalConsumedText = FormatTotalTokens(totalConsumed);
+                ContextUsageToolTip = lastPromptTokens > 0
+                    ? $"上下文已用 {ContextPercentLabel}（输入 {lastPromptTokens} / 输出 {lastCompletionTokens} tokens，上限 {maxLabel}）· 点击查看明细"
+                    : $"上下文已用 {ContextPercentLabel}（本地估算约 {displayTokens} tokens，上限 {maxLabel}）· 点击查看明细";
+            }
+
+            ContextBreakdownItems.Clear();
+            AddBreakdownRow("系统提示与规则", breakdown.SystemAndRulesTokens, maxTokens);
+            AddBreakdownRow("工具与技能定义", breakdown.ToolsTokens, maxTokens);
+            AddBreakdownRow("早期压缩摘要", breakdown.SummaryTokens, maxTokens);
+            AddBreakdownRow("用户消息（含图片）", breakdown.UserMessageTokens, maxTokens);
+            AddBreakdownRow("助手回复与调用", breakdown.AssistantMessageTokens, maxTokens);
+            AddBreakdownRow("工具返回结果", breakdown.ToolResultTokens, maxTokens);
+        }
+
+        private static string FormatTotalTokens(long tokens)
+        {
+            if (tokens >= 1000000)
+                return $"{tokens / 1000000.0:0.2}M tokens";
+            if (tokens >= 1000)
+                return $"{tokens / 1000.0:0.1}k tokens";
+            return $"{tokens} tokens";
+        }
+
+        private void AddBreakdownRow(string label, int tokens, int maxTokens)
+        {
+            var pct = Math.Min(100.0, tokens * 100.0 / Math.Max(1, maxTokens));
+            ContextBreakdownItems.Add(new ContextBreakdownItemViewModel
+            {
+                Label = label,
+                TokensText = tokens >= 1000 ? $"{tokens / 1000.0:0.1}k" : tokens.ToString(),
+                PercentText = pct >= 0.1 ? $"{pct:0.1}%" : "0%",
+                BarPercent = pct
+            });
         }
 
         private void SelectWorkspace()
