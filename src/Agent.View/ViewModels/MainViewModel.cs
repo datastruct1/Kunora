@@ -209,6 +209,7 @@ namespace Agent.View.ViewModels
             public List<PendingImageViewModel> PendingImages { get; } = new List<PendingImageViewModel>();
             public Stopwatch TurnStopwatch { get; set; }
             public Stopwatch GenerationStopwatch { get; set; }
+            public bool IsExecutingTool { get; set; }
             public int StreamedOutputChars { get; set; }
             public int ReportedCompletionTokens { get; set; }
             public double LastTurnDurationSeconds { get; set; }
@@ -837,6 +838,7 @@ namespace Agent.View.ViewModels
             LlmOptions llmOptions)
         {
             state.IsRunning = true;
+            state.IsExecutingTool = false;
             state.LastCheckpoint = null;
             state.TurnStopwatch = Stopwatch.StartNew();
             state.GenerationStopwatch = null;
@@ -864,8 +866,11 @@ namespace Agent.View.ViewModels
                     case AgentEventType.ReasoningDelta:
                         if (!string.IsNullOrEmpty(ev.ReasoningDelta))
                         {
+                            state.IsExecutingTool = false;
                             if (state.GenerationStopwatch == null)
                                 state.GenerationStopwatch = Stopwatch.StartNew();
+                            else if (!state.GenerationStopwatch.IsRunning)
+                                state.GenerationStopwatch.Start();
                             state.StreamedOutputChars += ev.ReasoningDelta.Length;
                             SetSessionRunningStatus(targetItem, "正在深度思考...");
                             if (activeThinkingVm == null)
@@ -881,8 +886,11 @@ namespace Agent.View.ViewModels
                     case AgentEventType.TextDelta:
                         if (!string.IsNullOrEmpty(ev.TextDelta))
                         {
+                            state.IsExecutingTool = false;
                             if (state.GenerationStopwatch == null)
                                 state.GenerationStopwatch = Stopwatch.StartNew();
+                            else if (!state.GenerationStopwatch.IsRunning)
+                                state.GenerationStopwatch.Start();
                             state.StreamedOutputChars += ev.TextDelta.Length;
                             SetSessionRunningStatus(targetItem, "正在生成回复...");
                             if (activeThinkingVm != null)
@@ -929,7 +937,13 @@ namespace Agent.View.ViewModels
 
                         activeToolVm = new ToolCallItemViewModel(ev.ToolName, ev.ToolArgumentsJson);
                         AddDisplayItem(state, activeToolVm);
+                        state.IsExecutingTool = true;
+                        state.GenerationStopwatch?.Stop();
                         SetSessionRunningStatus(targetItem, $"正在执行工具：{ev.ToolName}");
+                        if (IsActiveSession(targetSession.Id))
+                        {
+                            RefreshRunMetrics();
+                        }
                         break;
 
                     case AgentEventType.ToolOutputDelta:
@@ -948,7 +962,13 @@ namespace Agent.View.ViewModels
                         break;
 
                     case AgentEventType.ApprovalWaiting:
+                        state.IsExecutingTool = true;
+                        state.GenerationStopwatch?.Stop();
                         SetSessionRunningStatus(targetItem, $"等待审批确认：{ev.ToolName}");
+                        if (IsActiveSession(targetSession.Id))
+                        {
+                            RefreshRunMetrics();
+                        }
                         break;
 
                     case AgentEventType.ApprovalResolved:
@@ -956,6 +976,7 @@ namespace Agent.View.ViewModels
                         break;
 
                     case AgentEventType.ToolCallCompleted:
+                        state.IsExecutingTool = false;
                         SetSessionRunningStatus(targetItem, "正在整合工具结果...");
                         if (activeToolVm != null)
                         {
@@ -971,6 +992,7 @@ namespace Agent.View.ViewModels
                         }
                         if (IsActiveSession(targetSession.Id))
                         {
+                            RefreshRunMetrics();
                             RefreshContextUsage();
                         }
                         break;
@@ -1031,6 +1053,7 @@ namespace Agent.View.ViewModels
                 cts.Dispose();
 
                 state.IsRunning = false;
+                state.IsExecutingTool = false;
                 state.TurnStopwatch?.Stop();
                 state.GenerationStopwatch?.Stop();
                 var totalSec = state.TurnStopwatch != null ? state.TurnStopwatch.Elapsed.TotalSeconds : 0.0;
@@ -1040,9 +1063,8 @@ namespace Agent.View.ViewModels
                     : (int)Math.Ceiling(state.StreamedOutputChars * 0.45);
                 state.LastTurnDurationSeconds = totalSec;
                 state.LastTurnOutputTokens = outTokens;
-                var speedDenom = genSec >= 0.15 ? genSec : totalSec;
-                state.LastTurnTokensPerSec = (outTokens > 0 && speedDenom >= 0.15)
-                    ? outTokens / speedDenom
+                state.LastTurnTokensPerSec = (outTokens > 0 && genSec >= 0.15)
+                    ? outTokens / genSec
                     : 0.0;
 
                 state.LastCheckpoint = checkpoint.HasChanges ? checkpoint : null;
@@ -1437,11 +1459,14 @@ namespace Agent.View.ViewModels
             {
                 var elapsed = state.TurnStopwatch != null ? state.TurnStopwatch.Elapsed.TotalSeconds : 0.0;
                 var durationText = FormatDuration(elapsed);
+                var isGenerating = !state.IsExecutingTool &&
+                                   state.GenerationStopwatch != null &&
+                                   state.GenerationStopwatch.IsRunning;
                 var estTokens = state.ReportedCompletionTokens > 0
                     ? state.ReportedCompletionTokens
                     : (int)Math.Ceiling(state.StreamedOutputChars * 0.45);
                 var genSec = state.GenerationStopwatch != null ? state.GenerationStopwatch.Elapsed.TotalSeconds : 0.0;
-                var speed = (estTokens > 0 && genSec >= 0.25) ? estTokens / genSec : 0.0;
+                var speed = (isGenerating && estTokens > 0 && genSec >= 0.25) ? estTokens / genSec : 0.0;
 
                 if (speed > 0.1)
                 {
