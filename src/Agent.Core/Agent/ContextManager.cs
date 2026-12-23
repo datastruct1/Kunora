@@ -1,6 +1,7 @@
 ﻿using Agent.Core.Models;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 
 namespace Agent.Core.Agent
@@ -75,6 +76,10 @@ namespace Agent.Core.Agent
             if (message is null) return 0;
             var tokens = 4;
             tokens += EstimateTokens(message.Content);
+            if (message.Images != null && message.Images.Count > 0)
+            {
+                tokens += message.Images.Count * 350;
+            }
             if (message.ToolCalls != null)
             {
                 foreach (var tc in message.ToolCalls)
@@ -93,7 +98,7 @@ namespace Agent.Core.Agent
             lock (session.SyncRoot)
             {
                 var startIndex = GetStartIndex(session);
-                var total = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
+                var total = EstimateTokens(BuildSystemPromptWithoutSummary(session)) + EstimateTokens(session.Summary);
                 var totalCount = session.Messages.Count;
                 for (int i = startIndex; i < totalCount; i++)
                 {
@@ -117,7 +122,7 @@ namespace Agent.Core.Agent
                 var startIndex = GetStartIndex(session);
                 var selected = new List<AgentMessage>();
                 var inputBudget = Math.Max(1000, MaxContextTokens - ReserveOutputTokens);
-                var usedTokens = EstimateTokens(session.SystemPrompt) + EstimateTokens(session.Summary);
+                var usedTokens = EstimateTokens(BuildSystemPromptWithoutSummary(session)) + EstimateTokens(session.Summary);
                 var totalCount = session.Messages.Count;
                 for (int i = totalCount - 1; i >= startIndex; i--)
                 {
@@ -144,9 +149,107 @@ namespace Agent.Core.Agent
             if (session == null) return string.Empty;
             lock (session.SyncRoot)
             {
-                if (string.IsNullOrWhiteSpace(session.Summary)) return session.SystemPrompt;
-                return (session.SystemPrompt ?? string.Empty) + "\n[早期对话摘要（系统自动压缩，供继续参考）：]\n" + session.Summary;
+                var prompt = BuildSystemPromptWithoutSummary(session);
+                if (string.IsNullOrWhiteSpace(session.Summary))
+                    return prompt;
+
+                return prompt + "\n\n[早期对话摘要（系统自动压缩，供继续参考）：]\n" + session.Summary;
             }
+        }
+
+        private string BuildSystemPromptWithoutSummary(ChatSession session)
+        {
+            string basePrompt;
+            string workspacePath;
+            lock (session.SyncRoot)
+            {
+                basePrompt = session.SystemPrompt ?? string.Empty;
+                workspacePath = session.WorkspacePath;
+            }
+
+            var sb = new StringBuilder(basePrompt);
+            sb.AppendLine();
+            sb.AppendLine();
+            sb.AppendLine("## 运行环境");
+            sb.AppendLine($"- 当前日期：{DateTime.Now:yyyy-MM-dd}");
+            sb.AppendLine($"- 操作系统：{Environment.OSVersion}");
+
+            if (!string.IsNullOrWhiteSpace(workspacePath) && Directory.Exists(workspacePath))
+            {
+                sb.AppendLine($"- 当前工作区：{workspacePath}（工具支持相对该目录的路径）");
+                AppendTopLevelOverview(sb, workspacePath);
+
+                var rules = TryLoadWorkspaceRules(workspacePath);
+                if (!string.IsNullOrWhiteSpace(rules))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("## 项目规则（自动加载自工作区）");
+                    sb.AppendLine(rules);
+                }
+            }
+            else
+            {
+                sb.AppendLine("- 当前工作区：未绑定（调用文件工具请使用绝对路径）");
+            }
+
+            return sb.ToString();
+        }
+
+        private static void AppendTopLevelOverview(StringBuilder sb, string workspacePath)
+        {
+            try
+            {
+                var entries = new List<string>();
+                foreach (var dir in Directory.GetDirectories(workspacePath))
+                {
+                    var name = Path.GetFileName(dir);
+                    if (name == ".git" || name == "bin" || name == "obj" || name == "node_modules")
+                        continue;
+                    entries.Add(name + "/");
+                    if (entries.Count >= 20) break;
+                }
+                if (entries.Count < 20)
+                {
+                    foreach (var file in Directory.GetFiles(workspacePath))
+                    {
+                        entries.Add(Path.GetFileName(file));
+                        if (entries.Count >= 20) break;
+                    }
+                }
+                if (entries.Count > 0)
+                    sb.AppendLine("- 工作区顶层：" + string.Join(", ", entries));
+            }
+            catch
+            {
+                // 目录权限受限时静默跳过概览
+            }
+        }
+
+        private static string TryLoadWorkspaceRules(string workspacePath)
+        {
+            string[] candidates = { "PORTAL_AGENT.md", "AGENTS.md", ".portalagent.md" };
+            const int maxRuleChars = 4000;
+
+            foreach (var fileName in candidates)
+            {
+                var fullPath = Path.Combine(workspacePath, fileName);
+                if (!File.Exists(fullPath)) continue;
+
+                try
+                {
+                    var text = File.ReadAllText(fullPath, Encoding.UTF8).Trim();
+                    if (string.IsNullOrEmpty(text)) continue;
+
+                    return text.Length > maxRuleChars
+                        ? text.Substring(0, maxRuleChars) + "\n...[规则文件过长，已截断]"
+                        : text;
+                }
+                catch
+                {
+                    return string.Empty;
+                }
+            }
+            return string.Empty;
         }
 
         public int FindCompactSplitIndex(ChatSession session)

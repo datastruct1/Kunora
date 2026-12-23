@@ -1,5 +1,6 @@
 ﻿using Agent.Core.LLM;
 using Agent.Core.Models;
+using Agent.Core.Tools;
 using Agent.View.Base;
 using Agent.View.Models;
 using Agent.View.Services;
@@ -64,6 +65,8 @@ namespace Agent.View.ViewModels
         }
 
         public List<string> SelectedModels { get; set; } = new List<string>();
+        public Dictionary<string, int> ModelContextLengths { get; set; } =
+            new Dictionary<string, int>(StringComparer.Ordinal);
 
         public void NotifyModelsChanged()
         {
@@ -109,6 +112,7 @@ namespace Agent.View.ViewModels
         private readonly AiSettingStore _store;
         private bool _isGetting;
         private bool _isSwitchingProvider;
+        private ToolApprovalMode _approvalMode = ToolApprovalMode.AskEveryTime;
 
         public SettingViewModel(ILlmClient llm, AiSettingStore store)
         {
@@ -126,6 +130,7 @@ namespace Agent.View.ViewModels
             ModelOptions = new ObservableCollection<ModelOptionViewModel>();
             SelectedModels = new ObservableCollection<string>();
             Providers = new ObservableCollection<ProviderProfileViewModel>();
+            AppearanceTheme.ThemeChanged += (s, e) => NotifyAppearanceChanged();
             RefreshFromStore();
         }
 
@@ -144,10 +149,39 @@ namespace Agent.View.ViewModels
         public void RefreshFromStore()
         {
             var setting = _store.Load();
-            var initialSelected = ResolveSelectedModels(setting.SelectedModels, setting.ModelId);
+            var savedProviders = setting.Providers;
 
-            if (Providers.Count == 0)
+            if (savedProviders != null && savedProviders.Count > 0)
             {
+                Providers.Clear();
+                foreach (var p in savedProviders)
+                {
+                    if (p == null)
+                        continue;
+
+                    var id = string.IsNullOrWhiteSpace(p.Id) ? Guid.NewGuid().ToString("N") : p.Id;
+                    Providers.Add(new ProviderProfileViewModel
+                    {
+                        Id = id,
+                        Name = string.IsNullOrWhiteSpace(p.Name) ? "未命名供应商" : p.Name,
+                        BaseUrl = p.BaseUrl ?? string.Empty,
+                        ApiKey = p.ApiKey ?? string.Empty,
+                        ModelId = p.ModelId ?? string.Empty,
+                        SelectedModels = ResolveSelectedModels(p.SelectedModels, p.ModelId),
+                        ModelContextLengths = CopyContextLengths(p.ModelContextLengths),
+                        ReasoningEffort = p.ReasoningEffort ?? string.Empty,
+                        IsActive = string.Equals(id, setting.ActiveProviderId, StringComparison.Ordinal)
+                    });
+                }
+
+                if (Providers.Count > 0 && !Providers.Any(p => p.IsActive))
+                {
+                    Providers[0].IsActive = true;
+                }
+            }
+            else if (Providers.Count == 0)
+            {
+                var initialSelected = ResolveSelectedModels(setting.SelectedModels, setting.ModelId);
                 Providers.Add(new ProviderProfileViewModel
                 {
                     Name = "默认供应商",
@@ -155,35 +189,39 @@ namespace Agent.View.ViewModels
                     ApiKey = setting.ApiKey ?? string.Empty,
                     ModelId = setting.ModelId ?? string.Empty,
                     SelectedModels = initialSelected,
+                    ModelContextLengths = CopyContextLengths(setting.ModelContextLengths),
                     ReasoningEffort = setting.ReasoningEffort ?? string.Empty,
                     IsActive = true
-                });
-                Providers.Add(new ProviderProfileViewModel
-                {
-                    Name = "备用供应商（示例）",
-                    BaseUrl = "https://api.deepseek.com/v1",
-                    ApiKey = string.Empty,
-                    ModelId = "deepseek-chat",
-                    SelectedModels = new List<string> { "deepseek-chat", "deepseek-reasoner" },
-                    ReasoningEffort = string.Empty,
-                    IsActive = false
                 });
             }
             else
             {
+                var initialSelected = ResolveSelectedModels(setting.SelectedModels, setting.ModelId);
                 var active = Providers.FirstOrDefault(p => p.IsActive) ?? Providers[0];
                 active.BaseUrl = setting.BaseUrl ?? string.Empty;
                 active.ApiKey = setting.ApiKey ?? string.Empty;
                 active.ModelId = setting.ModelId ?? string.Empty;
                 active.SelectedModels = initialSelected;
+                active.ModelContextLengths = CopyContextLengths(setting.ModelContextLengths);
                 active.ReasoningEffort = setting.ReasoningEffort ?? string.Empty;
                 active.NotifyModelsChanged();
+            }
+
+            if (Providers.Count == 0)
+            {
+                Providers.Add(new ProviderProfileViewModel { Name = "默认供应商", IsActive = true });
             }
 
             var target = Providers.FirstOrDefault(p => p.IsActive) ?? Providers[0];
             _selectedProvider = null;
             SelectedProvider = target;
             StatusMessage = string.Empty;
+
+            ToolApprovalMode parsedMode;
+            _approvalMode = Enum.TryParse(setting.ApprovalMode, true, out parsedMode)
+                ? parsedMode
+                : ToolApprovalMode.AskEveryTime;
+            NotifyApprovalModeChanged();
             NotifyAppearanceChanged();
         }
 
@@ -214,6 +252,19 @@ namespace Agent.View.ViewModels
             }
         }
 
+        public bool IsSystemMode
+        {
+            get => AppearanceTheme.ColorMode == ThemeColorMode.System;
+            set
+            {
+                if (value && AppearanceTheme.ColorMode != ThemeColorMode.System)
+                {
+                    AppearanceTheme.SetAppearance(ThemeColorMode.System, AppearanceTheme.VisualStyle);
+                    NotifyAppearanceChanged();
+                }
+            }
+        }
+
         public bool IsDefaultStyle
         {
             get => AppearanceTheme.VisualStyle == UiVisualStyle.Default;
@@ -222,19 +273,6 @@ namespace Agent.View.ViewModels
                 if (value && AppearanceTheme.VisualStyle != UiVisualStyle.Default)
                 {
                     AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.Default);
-                    NotifyAppearanceChanged();
-                }
-            }
-        }
-
-        public bool IsMaterialStyle
-        {
-            get => AppearanceTheme.VisualStyle == UiVisualStyle.Material3;
-            set
-            {
-                if (value && AppearanceTheme.VisualStyle != UiVisualStyle.Material3)
-                {
-                    AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.Material3);
                     NotifyAppearanceChanged();
                 }
             }
@@ -253,44 +291,67 @@ namespace Agent.View.ViewModels
             }
         }
 
-        public bool IsJetBrainsStyle
-        {
-            get => AppearanceTheme.VisualStyle == UiVisualStyle.JetBrainsDev;
-            set
-            {
-                if (value && AppearanceTheme.VisualStyle != UiVisualStyle.JetBrainsDev)
-                {
-                    AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.JetBrainsDev);
-                    NotifyAppearanceChanged();
-                }
-            }
-        }
-
-        public bool IsScadaStyle
-        {
-            get => AppearanceTheme.VisualStyle == UiVisualStyle.ScadaConsole;
-            set
-            {
-                if (value && AppearanceTheme.VisualStyle != UiVisualStyle.ScadaConsole)
-                {
-                    AppearanceTheme.SetAppearance(AppearanceTheme.ColorMode, UiVisualStyle.ScadaConsole);
-                    NotifyAppearanceChanged();
-                }
-            }
-        }
-
         public string CurrentAppearanceSummary => AppearanceTheme.GetSummary();
 
         private void NotifyAppearanceChanged()
         {
             OnPropertyChanged(nameof(IsLightMode));
             OnPropertyChanged(nameof(IsDarkMode));
+            OnPropertyChanged(nameof(IsSystemMode));
             OnPropertyChanged(nameof(IsDefaultStyle));
-            OnPropertyChanged(nameof(IsMaterialStyle));
             OnPropertyChanged(nameof(IsFluentStyle));
-            OnPropertyChanged(nameof(IsJetBrainsStyle));
-            OnPropertyChanged(nameof(IsScadaStyle));
             OnPropertyChanged(nameof(CurrentAppearanceSummary));
+        }
+        #endregion
+
+        #region approval policy
+        public bool IsAskApprovalMode
+        {
+            get => _approvalMode == ToolApprovalMode.AskEveryTime;
+            set
+            {
+                if (value)
+                {
+                    SetApprovalMode(ToolApprovalMode.AskEveryTime);
+                }
+            }
+        }
+
+        public bool IsFullAutoApprovalMode
+        {
+            get => _approvalMode == ToolApprovalMode.FullAuto;
+            set
+            {
+                if (value)
+                {
+                    SetApprovalMode(ToolApprovalMode.FullAuto);
+                }
+            }
+        }
+
+        public string CurrentApprovalModeSummary =>
+            _approvalMode == ToolApprovalMode.FullAuto
+                ? "完全授权（自动放行所有写入与命令工具）"
+                : "本次授权（写入与高危操作每次确认）";
+
+        private void SetApprovalMode(ToolApprovalMode mode)
+        {
+            if (_approvalMode == mode)
+                return;
+
+            _approvalMode = mode;
+            NotifyApprovalModeChanged();
+
+            var latest = _store.Load();
+            latest.ApprovalMode = mode.ToString();
+            _store.Save(latest);
+        }
+
+        private void NotifyApprovalModeChanged()
+        {
+            OnPropertyChanged(nameof(IsAskApprovalMode));
+            OnPropertyChanged(nameof(IsFullAutoApprovalMode));
+            OnPropertyChanged(nameof(CurrentApprovalModeSummary));
         }
         #endregion
 
@@ -427,7 +488,25 @@ namespace Agent.View.ViewModels
                 var previousDefault = ModelId;
                 var previousSelected = SelectedModels.ToList();
 
-                var models = await _llm.GetModelsAsync(options);
+                var modelInfos = await _llm.GetModelInfosAsync(options);
+                var models = modelInfos.Select(m => m.Id).ToArray();
+                var ctxCount = 0;
+
+                if (_selectedProvider != null)
+                {
+                    if (_selectedProvider.ModelContextLengths == null)
+                        _selectedProvider.ModelContextLengths = new Dictionary<string, int>(StringComparer.Ordinal);
+
+                    foreach (var info in modelInfos)
+                    {
+                        if (info.ContextLength > 0)
+                        {
+                            _selectedProvider.ModelContextLengths[info.Id] = info.ContextLength;
+                            ctxCount++;
+                        }
+                    }
+                }
+
                 AvaliableModels.Clear();
                 foreach (var m in models)
                     AvaliableModels.Add(m);
@@ -463,7 +542,9 @@ namespace Agent.View.ViewModels
                     _selectedProvider.NotifyModelsChanged();
                 }
 
-                StatusMessage = $"已获取 {models.Length} 个模型，请勾选需要启用的模型。";
+                StatusMessage = ctxCount > 0
+                    ? $"已获取 {models.Length} 个模型（其中 {ctxCount} 个含供应商真实上下文长度），请勾选需要启用的模型。"
+                    : $"已获取 {models.Length} 个模型，请勾选需要启用的模型。";
             }
             catch (OperationCanceledException)
             {
@@ -511,7 +592,45 @@ namespace Agent.View.ViewModels
                 next.IsActive = true;
             }
             SelectedProvider = next;
+            PersistProvidersSnapshot();
             StatusMessage = $"已移除「{removed.Name}」。";
+        }
+
+        private void PersistProvidersSnapshot()
+        {
+            var active = Providers.FirstOrDefault(p => p.IsActive) ?? Providers.FirstOrDefault();
+            if (active == null)
+                return;
+
+            _store.Save(BuildSettingSnapshot(active));
+        }
+
+        private AiSetting BuildSettingSnapshot(ProviderProfileViewModel active)
+        {
+            var savedModels = ResolveSelectedModels(active.SelectedModels, active.ModelId);
+            return new AiSetting
+            {
+                BaseUrl = active.BaseUrl ?? string.Empty,
+                ApiKey = active.ApiKey ?? string.Empty,
+                ModelId = active.ModelId ?? string.Empty,
+                SelectedModels = savedModels,
+                ModelContextLengths = CopyContextLengths(active.ModelContextLengths),
+                ReasoningEffort = active.ReasoningEffort ?? string.Empty,
+                TimeOutSeconds = 120,
+                ApprovalMode = _approvalMode.ToString(),
+                ActiveProviderId = active.Id ?? string.Empty,
+                Providers = Providers.Select(p => new AiProviderProfileSetting
+                {
+                    Id = string.IsNullOrWhiteSpace(p.Id) ? Guid.NewGuid().ToString("N") : p.Id,
+                    Name = string.IsNullOrWhiteSpace(p.Name) ? "未命名供应商" : p.Name.Trim(),
+                    BaseUrl = p.BaseUrl ?? string.Empty,
+                    ApiKey = p.ApiKey ?? string.Empty,
+                    ModelId = p.ModelId ?? string.Empty,
+                    SelectedModels = ResolveSelectedModels(p.SelectedModels, p.ModelId),
+                    ModelContextLengths = CopyContextLengths(p.ModelContextLengths),
+                    ReasoningEffort = p.ReasoningEffort ?? string.Empty
+                }).ToList()
+            };
         }
 
         private void Save()
@@ -553,18 +672,14 @@ namespace Agent.View.ViewModels
                     SelectedProvider.NotifyModelsChanged();
                 }
 
-                _store.Save(new AiSetting
+                var activeProfile = SelectedProvider ?? Providers.FirstOrDefault();
+                if (activeProfile != null)
                 {
-                    BaseUrl = trimmedUrl,
-                    ApiKey = trimmedKey,
-                    ModelId = trimmedModel,
-                    SelectedModels = savedModels,
-                    ReasoningEffort = FromReasoningDisplay(SelectedReasoningEffort),
-                    TimeOutSeconds = 120
-                });
+                    _store.Save(BuildSettingSnapshot(activeProfile));
+                }
 
-                var activeName = SelectedProvider?.Name ?? "默认供应商";
-                StatusMessage = $"已保存并启用「{activeName}」（共 {savedModels.Count} 个模型）";
+                var activeName = activeProfile?.Name ?? "默认供应商";
+                StatusMessage = $"已保存并启用「{activeName}」（共 {savedModels.Count} 个模型，已保存 {Providers.Count} 个供应商）";
             }
             catch (Exception ex)
             {
@@ -701,6 +816,20 @@ namespace Agent.View.ViewModels
             }
 
             OnPropertyChanged(nameof(SelectedModelsSummary));
+        }
+
+        private static Dictionary<string, int> CopyContextLengths(Dictionary<string, int> source)
+        {
+            var copy = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (source != null)
+            {
+                foreach (var kv in source)
+                {
+                    if (!string.IsNullOrWhiteSpace(kv.Key) && kv.Value > 0)
+                        copy[kv.Key] = kv.Value;
+                }
+            }
+            return copy;
         }
 
         private static List<string> ResolveSelectedModels(IEnumerable<string> selectedModels, string modelId)

@@ -65,6 +65,26 @@ namespace Agent.View.ViewModels
             ? "执行中..."
             : (IsError ? "执行失败" : "已完成");
 
+        public void AppendLiveOutput(string chunk)
+        {
+            if (string.IsNullOrEmpty(chunk))
+                return;
+
+            const int maxLiveChars = 12000;
+            if (_result.Length >= maxLiveChars)
+                return;
+
+            if (_result.Length + chunk.Length > maxLiveChars)
+            {
+                var remaining = maxLiveChars - _result.Length;
+                Result = _result + chunk.Substring(0, remaining) + "\n...[实时输出过长，余下内容省略]";
+            }
+            else
+            {
+                Result = _result + chunk;
+            }
+        }
+
         public void Complete(string result)
         {
             var text = result ?? string.Empty;

@@ -23,6 +23,14 @@ namespace Agent.Core.LLM
             LlmOptions options,
             CancellationToken cancellationToken = default(CancellationToken))
         {
+            var infos = await GetModelInfosAsync(options, cancellationToken).ConfigureAwait(false);
+            return infos.Select(m => m.Id).ToArray();
+        }
+
+        public async Task<LlmModelInfo[]> GetModelInfosAsync(
+            LlmOptions options,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
             ValidateBaseOptions(options);
 
             var endpoint = BuildEndpoint(options.BaseUrl, "models");
@@ -49,14 +57,96 @@ namespace Agent.Core.LLM
                     if (data == null)
                         throw new InvalidOperationException("服务返回格式异常：缺少 data 数组。");
 
-                    return data.OfType<JObject>()
-                        .Select(item => (string)item["id"])
-                        .Where(id => !string.IsNullOrWhiteSpace(id))
-                        .Distinct(StringComparer.Ordinal)
-                        .OrderBy(id => id, StringComparer.Ordinal)
+                    var map = new System.Collections.Generic.Dictionary<string, LlmModelInfo>(StringComparer.Ordinal);
+                    foreach (var item in data.OfType<JObject>())
+                    {
+                        var id = (string)item["id"];
+                        if (string.IsNullOrWhiteSpace(id))
+                            continue;
+
+                        var ctx = TryExtractContextLength(item);
+                        var maxOut = TryExtractPositiveInt(item["max_output_tokens"])
+                            ?? TryExtractPositiveInt(item["top_provider"]?["max_completion_tokens"])
+                            ?? 0;
+
+                        if (!map.TryGetValue(id, out var existing))
+                        {
+                            map[id] = new LlmModelInfo
+                            {
+                                Id = id,
+                                ContextLength = ctx,
+                                MaxOutputTokens = maxOut
+                            };
+                        }
+                        else
+                        {
+                            if (ctx > existing.ContextLength)
+                                existing.ContextLength = ctx;
+                            if (maxOut > existing.MaxOutputTokens)
+                                existing.MaxOutputTokens = maxOut;
+                        }
+                    }
+
+                    return map.Values
+                        .OrderBy(m => m.Id, StringComparer.Ordinal)
                         .ToArray();
                 }
             }
+        }
+
+        private static int TryExtractContextLength(JObject item)
+        {
+            if (item == null)
+                return 0;
+
+            string[] keys =
+            {
+                "context_length",
+                "context_window",
+                "max_context_length",
+                "max_model_len",
+                "input_token_limit",
+                "max_input_tokens"
+            };
+
+            foreach (var key in keys)
+            {
+                var found = TryExtractPositiveInt(item[key]);
+                if (found.HasValue)
+                    return found.Value;
+            }
+
+            var nested = TryExtractPositiveInt(item["top_provider"]?["context_length"])
+                ?? TryExtractPositiveInt(item["limits"]?["context"])
+                ?? TryExtractPositiveInt(item["limits"]?["max_input_tokens"]);
+            if (nested.HasValue)
+                return nested.Value;
+
+            var maxTokens = TryExtractPositiveInt(item["max_tokens"]);
+            if (maxTokens.HasValue && maxTokens.Value >= 16384)
+                return maxTokens.Value;
+
+            return 0;
+        }
+
+        private static int? TryExtractPositiveInt(JToken token)
+        {
+            if (token == null || token.Type == JTokenType.Null)
+                return null;
+
+            int value;
+            if (token.Type == JTokenType.Integer)
+            {
+                value = token.Value<int>();
+                return value > 0 ? (int?)value : null;
+            }
+
+            if (token.Type == JTokenType.String && int.TryParse((string)token, out value) && value > 0)
+            {
+                return value;
+            }
+
+            return null;
         }
 
         public async Task StreamChatAsync(
@@ -75,23 +165,16 @@ namespace Agent.Core.LLM
 
             var endpoint = BuildEndpoint(options.BaseUrl, "chat/completions");
             var payload = BuildPayload(options.ModelId, request, options.ReasoningEffort,options.IncludeUsage);
+            var payloadJson = payload.ToString(Formatting.None);
             var idleTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            using (var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint))
             {
                 timeout.CancelAfter(idleTimeout);
-                httpRequest.Headers.Authorization =
-                    new AuthenticationHeaderValue("Bearer", options.ApiKey.Trim());
-                httpRequest.Headers.Accept.Add(
-                    new MediaTypeWithQualityHeaderValue("text/event-stream"));
-                httpRequest.Content = new StringContent(
-                    payload.ToString(Formatting.None),
-                    Encoding.UTF8,
-                    "application/json");
 
-                using (var response = await _client.SendAsync(
-                    httpRequest,
-                    HttpCompletionOption.ResponseHeadersRead,
+                using (var response = await SendWithRetryAsync(
+                    endpoint,
+                    options.ApiKey,
+                    payloadJson,
                     timeout.Token).ConfigureAwait(false))
                 {
                     if (!response.IsSuccessStatusCode)
@@ -207,6 +290,74 @@ namespace Agent.Core.LLM
             }
         }
 
+        private async Task<HttpResponseMessage> SendWithRetryAsync(
+            Uri endpoint,
+            string apiKey,
+            string payloadJson,
+            CancellationToken cancellationToken)
+        {
+            const int maxRetries = 2;
+            var attempt = 0;
+
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+                httpRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+                httpRequest.Content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
+
+                try
+                {
+                    var response = await _client.SendAsync(
+                        httpRequest,
+                        HttpCompletionOption.ResponseHeadersRead,
+                        cancellationToken).ConfigureAwait(false);
+
+                    if (response.IsSuccessStatusCode)
+                        return response;
+
+                    if (attempt >= maxRetries || !IsTransientStatusCode((int)response.StatusCode))
+                        return response;
+
+                    var delay = GetRetryDelay(response, attempt);
+                    response.Dispose();
+                    httpRequest.Dispose();
+                    attempt++;
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                }
+                catch (HttpRequestException) when (attempt < maxRetries && !cancellationToken.IsCancellationRequested)
+                {
+                    httpRequest.Dispose();
+                    var delay = TimeSpan.FromSeconds(Math.Pow(2, attempt));
+                    attempt++;
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    httpRequest.Dispose();
+                    throw;
+                }
+            }
+        }
+
+        private static bool IsTransientStatusCode(int statusCode)
+        {
+            return statusCode == 429 || statusCode == 502 || statusCode == 503 || statusCode == 504;
+        }
+
+        private static TimeSpan GetRetryDelay(HttpResponseMessage response, int attempt)
+        {
+            var retryAfter = response.Headers.RetryAfter;
+            if (retryAfter != null && retryAfter.Delta.HasValue)
+            {
+                var seconds = Math.Max(1.0, Math.Min(10.0, retryAfter.Delta.Value.TotalSeconds));
+                return TimeSpan.FromSeconds(seconds);
+            }
+            return TimeSpan.FromSeconds(Math.Pow(2, attempt));
+        }
+
         private static JObject BuildPayload(string modelId, LlmRequest request, string reasoningEffort, bool includeUsage)
         {
             var messagesArray = new JArray();
@@ -307,6 +458,35 @@ namespace Agent.Core.LLM
             {
                 obj["tool_call_id"] = msg.ToolCallId ?? string.Empty;
                 obj["content"] = msg.Content ?? string.Empty;
+            }
+            else if (msg.Role == AgentRole.User && msg.Images != null && msg.Images.Count > 0)
+            {
+                var parts = new JArray();
+                if (!string.IsNullOrEmpty(msg.Content))
+                {
+                    parts.Add(new JObject
+                    {
+                        ["type"] = "text",
+                        ["text"] = msg.Content
+                    });
+                }
+
+                foreach (var img in msg.Images)
+                {
+                    if (img == null || string.IsNullOrWhiteSpace(img.Base64Data))
+                        continue;
+
+                    parts.Add(new JObject
+                    {
+                        ["type"] = "image_url",
+                        ["image_url"] = new JObject
+                        {
+                            ["url"] = img.ToDataUrl()
+                        }
+                    });
+                }
+
+                obj["content"] = parts.Count > 0 ? (JToken)parts : (msg.Content ?? string.Empty);
             }
             else
             {

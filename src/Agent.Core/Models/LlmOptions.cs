@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Agent.Core.Tools;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -15,5 +16,6 @@ namespace Agent.Core.Models
         public string ReasoningEffort { get; set; } = string.Empty;
         public bool IncludeUsage { get; set; } = true;
         public int TimeoutSeconds { get; set; } = 120;
+        public ToolApprovalMode ApprovalMode { get; set; } = ToolApprovalMode.AskEveryTime;
     }
 }

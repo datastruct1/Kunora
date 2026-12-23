@@ -51,6 +51,7 @@ namespace Agent.View
                 registry.Register(new EditFileTool());
                 registry.Register(new DeleteFileTool());
                 registry.Register(new RunCommandTool());
+                registry.Register(new UpdatePlanTool());
 
                 return registry;
             });
@@ -73,6 +74,7 @@ namespace Agent.View
             }
             finally
             {
+                AppearanceTheme.Shutdown();
                 Services = null;
                 base.OnExit(e);
             }

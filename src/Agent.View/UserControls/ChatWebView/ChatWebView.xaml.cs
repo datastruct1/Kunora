@@ -123,6 +123,8 @@ namespace Agent.View.UserControls
                 _attachedVm.ItemUpserted -= OnItemUpserted;
                 _attachedVm.ItemDeltaAppended -= OnItemDeltaAppended;
                 _attachedVm.ItemRemoved -= OnItemRemoved;
+                _attachedVm.ScrollToItemRequested -= OnScrollToItemRequested;
+                _attachedVm.PendingRewindChanged -= OnPendingRewindChanged;
                 _attachedVm.PropertyChanged -= OnViewModelPropertyChanged;
             }
 
@@ -134,6 +136,8 @@ namespace Agent.View.UserControls
                 _attachedVm.ItemUpserted += OnItemUpserted;
                 _attachedVm.ItemDeltaAppended += OnItemDeltaAppended;
                 _attachedVm.ItemRemoved += OnItemRemoved;
+                _attachedVm.ScrollToItemRequested += OnScrollToItemRequested;
+                _attachedVm.PendingRewindChanged += OnPendingRewindChanged;
                 _attachedVm.PropertyChanged += OnViewModelPropertyChanged;
             }
         }
@@ -152,6 +156,10 @@ namespace Agent.View.UserControls
             if (e.PropertyName == nameof(MainViewModel.ModelName))
             {
                 PushModelName();
+            }
+            else if (e.PropertyName == nameof(MainViewModel.IsSending))
+            {
+                PushRunningState();
             }
         }
 
@@ -201,6 +209,32 @@ namespace Agent.View.UserControls
             });
         }
 
+        private void OnScrollToItemRequested(string sessionId, string itemId)
+        {
+            if (!_isPageReady || string.IsNullOrEmpty(itemId))
+                return;
+
+            PostJson(new
+            {
+                type = "scrollToItem",
+                sessionId = sessionId ?? string.Empty,
+                id = itemId
+            });
+        }
+
+        private void OnPendingRewindChanged(string sessionId, string itemId)
+        {
+            if (!_isPageReady)
+                return;
+
+            PostJson(new
+            {
+                type = "setPendingRewind",
+                sessionId = sessionId ?? string.Empty,
+                itemId = itemId ?? string.Empty
+            });
+        }
+
         private void OnWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             try
@@ -229,6 +263,23 @@ namespace Agent.View.UserControls
                         }
                     }));
                 }
+                else if (type == "rewind")
+                {
+                    var sessionId = (string)obj["sessionId"] ?? string.Empty;
+                    var itemId = (string)obj["itemId"] ?? string.Empty;
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _attachedVm?.StageRewindToUserMessage(sessionId, itemId);
+                    }));
+                }
+                else if (type == "cancelRewind")
+                {
+                    var sessionId = (string)obj["sessionId"] ?? string.Empty;
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _attachedVm?.CancelPendingRewind(sessionId);
+                    }));
+                }
             }
             catch
             {
@@ -243,7 +294,35 @@ namespace Agent.View.UserControls
             if (_attachedVm != null)
             {
                 PushItems(_attachedVm.CurrentSessionId, _attachedVm.ChatMessages);
+                PushRunningState();
+                PushPendingRewindState();
             }
+        }
+
+        private void PushPendingRewindState()
+        {
+            if (!_isPageReady || _attachedVm == null)
+                return;
+
+            PostJson(new
+            {
+                type = "setPendingRewind",
+                sessionId = _attachedVm.CurrentSessionId ?? string.Empty,
+                itemId = _attachedVm.CurrentPendingRewindItemId ?? string.Empty
+            });
+        }
+
+        private void PushRunningState()
+        {
+            if (!_isPageReady || _attachedVm == null)
+                return;
+
+            PostJson(new
+            {
+                type = "setRunning",
+                sessionId = _attachedVm.CurrentSessionId ?? string.Empty,
+                isRunning = _attachedVm.IsSending
+            });
         }
 
         private void PushTheme()
@@ -256,7 +335,7 @@ namespace Agent.View.UserControls
                 type = "theme",
                 theme = new
                 {
-                    isDark = AppearanceTheme.ColorMode == ThemeColorMode.Dark,
+                    isDark = AppearanceTheme.IsDarkEffective,
                     bgCanvas = GetHex("ChatCanvasBrush", "#F3F6F8"),
                     bgSurface = GetHex("AssistantMessageBackgroundBrush", "#FFFFFF"),
                     bgSecondary = GetHex("SurfaceSecondaryBrush", "#F5F7F9"),
@@ -320,19 +399,40 @@ namespace Agent.View.UserControls
                 sessionId = sessionId ?? string.Empty,
                 items = mapped
             });
+            PushRunningState();
+            PushPendingRewindState();
         }
 
         private static object MapItem(ChatItemViewModel item)
         {
             if (item is ChatMessageViewModel msg)
             {
+                var images = new List<object>();
+                if (msg.Model?.Images != null)
+                {
+                    foreach (var img in msg.Model.Images)
+                    {
+                        if (img != null && !string.IsNullOrWhiteSpace(img.Base64Data))
+                        {
+                            images.Add(new
+                            {
+                                fileName = img.FileName ?? string.Empty,
+                                dataUrl = img.ToDataUrl()
+                            });
+                        }
+                    }
+                }
+
                 return new
                 {
                     id = msg.Id,
                     kind = msg.IsUser ? "user" : "assistant",
                     time = msg.SendAt.ToString("HH:mm:ss"),
                     content = msg.Message ?? string.Empty,
-                    isStreaming = msg.IsStreaming
+                    isStreaming = msg.IsStreaming,
+                    images = images.Count > 0 ? images : null,
+                    durationSeconds = msg.DurationSeconds,
+                    tokensPerSecond = msg.TokensPerSecond
                 };
             }
 

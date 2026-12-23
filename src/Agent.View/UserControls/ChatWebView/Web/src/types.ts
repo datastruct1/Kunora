@@ -1,11 +1,19 @@
 export type ChatItemKind = 'user' | 'assistant' | 'thinking' | 'tool';
 
+export interface ChatImage {
+  fileName: string;
+  dataUrl: string;
+}
+
 export interface ChatItem {
   id: string;
   kind: ChatItemKind;
   time: string;
   content?: string;
+  images?: ChatImage[];
   isStreaming?: boolean;
+  durationSeconds?: number;
+  tokensPerSecond?: number;
   isThinking?: boolean;
   toolName?: string;
   argumentsJson?: string;
@@ -49,8 +57,11 @@ export type HostMessage =
   | { type: 'setModel'; modelName: string }
   | { type: 'setItems'; sessionId: string; items: ChatItem[] }
   | { type: 'upsertItem'; sessionId: string; item: ChatItem }
-  | { type: 'appendDelta'; sessionId: string; id: string; field: 'content' | 'reasoning'; delta: string }
-  | { type: 'removeItem'; sessionId: string; id: string };
+  | { type: 'appendDelta'; sessionId: string; id: string; field: 'content' | 'reasoning' | 'toolOutput'; delta: string }
+  | { type: 'removeItem'; sessionId: string; id: string }
+  | { type: 'setRunning'; sessionId: string; isRunning: boolean }
+  | { type: 'scrollToItem'; sessionId: string; id: string }
+  | { type: 'setPendingRewind'; sessionId: string; itemId: string };
 
 declare global {
   interface Window {

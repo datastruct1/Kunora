@@ -11,6 +11,8 @@ namespace Agent.Core.LLM
     {
         Task<string[]> GetModelsAsync(LlmOptions options,
             CancellationToken cancellationToken = default(CancellationToken));
+        Task<LlmModelInfo[]> GetModelInfosAsync(LlmOptions options,
+            CancellationToken cancellationToken = default(CancellationToken));
         Task StreamChatAsync(LlmOptions options, LlmRequest request,
             IProgress<LlmStreamEvent> progress, CancellationToken cancellationToken = default(CancellationToken));
     }

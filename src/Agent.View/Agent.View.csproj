@@ -14,6 +14,7 @@
     <WarningLevel>4</WarningLevel>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <Deterministic>true</Deterministic>
+    <ApplicationIcon>Assets\kuno.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
@@ -56,6 +57,7 @@
     <Reference Include="System" />
     <Reference Include="System.Data" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Runtime.CompilerServices.Unsafe, Version=6.0.3.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
       <HintPath>..\..\packages\System.Runtime.CompilerServices.Unsafe.6.1.2\lib\net462\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
     </Reference>
@@ -94,6 +96,7 @@
     <Compile Include="Models\AiSetting.cs" />
     <Compile Include="Services\AiSettingStore.cs" />
     <Compile Include="Services\AppearanceTheme.cs" />
+    <Compile Include="Services\ImageAttachmentHelper.cs" />
     <Compile Include="Services\WpfToolApprovalService.cs" />
     <Compile Include="ViewModelLocator.cs" />
     <Compile Include="ViewModels\ChatItemViewModel.cs" />
@@ -108,6 +111,9 @@
     </Compile>
     <Compile Include="Views\SettingView.xaml.cs">
       <DependentUpon>SettingView.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\ToolApprovalDialog.xaml.cs">
+      <DependentUpon>ToolApprovalDialog.xaml</DependentUpon>
     </Compile>
   </ItemGroup>
   <ItemGroup>
@@ -179,6 +185,10 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="Views\ToolApprovalDialog.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
   </ItemGroup>
   <PropertyGroup>
     <ChatWebDir>UserControls\ChatWebView\Web</ChatWebDir>
@@ -198,6 +208,9 @@
     </ItemGroup>
     <Copy SourceFiles="@(ChatWebAssetFiles)" DestinationFiles="@(ChatWebAssetFiles-&gt;'$(OutDir)WebAssets\chat\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
+  <ItemGroup>
+    <Resource Include="Assets\kuno.ico" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Agent.Core\Agent.Core.csproj">
       <Project>{31c3ff5e-68a3-420a-ba7f-71d999f5b2e1}</Project>

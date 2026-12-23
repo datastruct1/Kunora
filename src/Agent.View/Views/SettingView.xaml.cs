@@ -106,8 +106,9 @@ namespace Agent.View.Views
                 Grid.SetColumnSpan(ProviderFormPanel, 1);
             }
 
-            // 3. 通用设置 UI 风格卡片：标准/宽屏 3 列（3+2），窄屏 (<700) 自动切为 2 列（2+2+1）
-            UiStyleGrid.Columns = width < 700 ? 2 : 3;
+            // 3. 通用设置明暗模式与 UI 风格卡片响应式列数
+            ColorModeGrid.Columns = width < 560 ? 1 : 3;
+            UiStyleGrid.Columns = width < 500 ? 1 : 2;
         }
     }
 }

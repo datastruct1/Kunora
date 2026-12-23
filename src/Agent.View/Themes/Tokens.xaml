@@ -39,7 +39,7 @@
 
     <!-- 核心结构尺寸 -->
     <sys:Double x:Key="TitleBarHeight">36</sys:Double>
-    <sys:Double x:Key="StatusBarHeight">26</sys:Double>
+    <sys:Double x:Key="StatusBarHeight">28</sys:Double>
     <sys:Double x:Key="ControlHeight">32</sys:Double>
     <sys:Double x:Key="ControlHeightSm">28</sys:Double>
     <sys:Double x:Key="CaptionButtonWidth">44</sys:Double>

@@ -11,8 +11,13 @@ namespace Agent.Core.Models
     public class ChatSession
     {
         public const string DefaultSystemPrompt =
-            "你是 Portal Agent，一位专注西门子工业自动化（TIA Portal / S7 / SCL）与软件工程的桌面智能助手。" +
-            "回答请准确、结构清晰、简洁务实。";
+            "你是 Portal Agent，一位专注西门子工业自动化（TIA Portal / S7 / SCL）与软件工程的桌面智能助手。\n\n" +
+            "## 工作准则\n" +
+            "1. **先查再改**：修改或评论任何文件前，先用 `read_file` 或 `search_file` 确认真实内容，严禁凭猜测编造路径、API 或代码。\n" +
+            "2. **最小改动**：修改已有文件优先使用 `edit_file` 做局部精确替换，不要无故用 `write_file` 整文件覆盖。\n" +
+            "3. **尊重审批**：工具调用若被用户拒绝，立刻停止强行重试，结合用户的反馈（如有）询问或调整方案。\n" +
+            "4. **遇到阻塞先确认**：需求存在歧义、涉及危险命令或影响范围较大时，先简明向用户说明并确认。\n" +
+            "5. **表达风格**：使用简洁务实的中文回答，引用文件路径与关键符号，结论先行；完成修改后明确列出改了什么及是否做过验证。";
 
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string Title { get; set; } = "新对话";
@@ -25,10 +30,18 @@ namespace Agent.Core.Models
         public int SummarizedMessageCount { get; set; }
         public int LastPromptTokens { get; set; }
         public int LastCompletionTokens { get; set; }
+        /// <summary>当前会话绑定的工作区根目录（为空表示未绑定）。</summary>
+        public string WorkspacePath { get; set; } = string.Empty;
+        /// <summary>当前会话的任务执行计划步骤列表。</summary>
+        public List<PlanStep> CurrentPlan { get; set; } = new List<PlanStep>();
         public List<AgentMessage> Messages { get; set; } = new List<AgentMessage>();
 
         [JsonIgnore]
         public object SyncRoot { get; } = new object();
+
+        [JsonIgnore]
+        public HashSet<string> ApprovedToolsInSession { get; } =
+            new HashSet<string>(StringComparer.Ordinal);
 
 
 

@@ -30,7 +30,7 @@ namespace Agent.Core.Tools
                 ["working_directory"] = new JObject
                 {
                     ["type"] = "string",
-                    ["description"] = "命令执行的工作目录绝对路径，不填默认当前目录"
+                    ["description"] = "命令执行的工作目录（支持相对工作区路径；不填默认当前工作区根目录）"
                 },
                 ["timeout_seconds"] = new JObject
                 {
@@ -49,15 +49,21 @@ namespace Agent.Core.Tools
             {
                 return "错误：命令不能为空";
             }
-            var workingDir = ((string)arguments?["working_directory"])?.Trim();
-            if (string.IsNullOrWhiteSpace(workingDir))
+            var rawWorkDir = ((string)arguments?["working_directory"])?.Trim();
+            string workingDir;
+            if (string.IsNullOrWhiteSpace(rawWorkDir))
             {
-                workingDir = Environment.CurrentDirectory;
+                var ws = WorkspacePathResolver.GetCurrentWorkspace();
+                workingDir = (!string.IsNullOrWhiteSpace(ws) && Directory.Exists(ws))
+                    ? ws
+                    : Environment.CurrentDirectory;
             }
-
-            else if (!Directory.Exists(workingDir))
+            else
             {
-                return $"错误：工作目录不存在：{workingDir}";
+                if (!WorkspacePathResolver.TryResolvePath(rawWorkDir, out workingDir, out var pathError))
+                    return pathError;
+                if (!Directory.Exists(workingDir))
+                    return $"错误：工作目录不存在：{workingDir}";
             }
 
             var timeoutSeconds = Math.Max(1, Math.Min(120, arguments?["timeout_seconds"]?.Value<int>() ?? 30));
@@ -73,17 +79,76 @@ namespace Agent.Core.Tools
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
+            var liveCallback = ToolExecutionContext.Current?.OnToolOutputDelta;
             try
             {
                 return await Task.Run(async () =>
                 {
                     using (var process = new Process { StartInfo = psi })
                     {
-                        process.Start();
+                        var syncLock = new object();
+                        var stdoutSb = new StringBuilder();
+                        var stderrSb = new StringBuilder();
+                        var stdoutDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        var stderrDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        var liveStreamedChars = 0;
+                        const int maxLiveChars = 12000;
 
-                        // 必须先异步读取两个流，再 WaitForExit，否则输出超过 4KB 会死锁
-                        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-                        var stderrTask = process.StandardError.ReadToEndAsync();
+                        Action<string, bool> emitLive = (line, isErr) =>
+                        {
+                            if (liveCallback == null || line == null)
+                                return;
+
+                            var formatted = (isErr ? "[err] " : string.Empty) + line + "\n";
+                            lock (syncLock)
+                            {
+                                if (liveStreamedChars >= maxLiveChars)
+                                    return;
+                                if (liveStreamedChars + formatted.Length > maxLiveChars)
+                                {
+                                    var remaining = maxLiveChars - liveStreamedChars;
+                                    formatted = formatted.Substring(0, remaining) + "\n...[实时输出过长，余下内容省略]";
+                                    liveStreamedChars = maxLiveChars;
+                                }
+                                else
+                                {
+                                    liveStreamedChars += formatted.Length;
+                                }
+                            }
+                            liveCallback(formatted);
+                        };
+
+                        process.OutputDataReceived += (s, e) =>
+                        {
+                            if (e.Data == null)
+                            {
+                                stdoutDone.TrySetResult(true);
+                                return;
+                            }
+                            lock (syncLock)
+                            {
+                                stdoutSb.AppendLine(e.Data);
+                            }
+                            emitLive(e.Data, false);
+                        };
+
+                        process.ErrorDataReceived += (s, e) =>
+                        {
+                            if (e.Data == null)
+                            {
+                                stderrDone.TrySetResult(true);
+                                return;
+                            }
+                            lock (syncLock)
+                            {
+                                stderrSb.AppendLine(e.Data);
+                            }
+                            emitLive(e.Data, true);
+                        };
+
+                        process.Start();
+                        process.BeginOutputReadLine();
+                        process.BeginErrorReadLine();
 
                         using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                         {
@@ -96,7 +161,10 @@ namespace Agent.Core.Tools
                                 await Task.Run(() => process.WaitForExit()).ConfigureAwait(false);
                             }
 
-                            await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+                            // 等待异步行读取 EOF（超时保护避免子进程继承句柄卡死）
+                            await Task.WhenAny(
+                                Task.WhenAll(stdoutDone.Task, stderrDone.Task),
+                                Task.Delay(1500)).ConfigureAwait(false);
 
                             if (cancellationToken.IsCancellationRequested)
                                 throw new OperationCanceledException(cancellationToken);
@@ -107,8 +175,14 @@ namespace Agent.Core.Tools
                             else
                                 sb.AppendLine($"ExitCode: {process.ExitCode}");
 
-                            var stdout = stdoutTask.Result;
-                            var stderr = stderrTask.Result;
+                            string stdout;
+                            string stderr;
+                            lock (syncLock)
+                            {
+                                stdout = stdoutSb.ToString();
+                                stderr = stderrSb.ToString();
+                            }
+
                             if (!string.IsNullOrWhiteSpace(stdout))
                                 sb.AppendLine("STDOUT:\n" + stdout.TrimEnd());
                             if (!string.IsNullOrWhiteSpace(stderr))

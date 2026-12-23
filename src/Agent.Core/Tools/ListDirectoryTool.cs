@@ -25,7 +25,7 @@ namespace Agent.Core.Tools
                 ["path"] = new JObject
                 {
                     ["type"] = "string",
-                    ["description"] = "要查看的本地文件夹绝对路径"
+                    ["description"] = "要查看的目录路径（支持相对当前工作区路径；若已绑定工作区可留空表示根目录）"
                 }
             },
             ["required"] = new JArray("path")
@@ -35,12 +35,15 @@ namespace Agent.Core.Tools
             JObject arguments,
             CancellationToken cancellationToken = default(CancellationToken))
         {
-            var path = (string)arguments?["path"];
-            if (string.IsNullOrWhiteSpace(path))
-                return Task.FromResult($"错误：缺少目录路径");
+            var rawPath = (string)arguments?["path"];
+            if (string.IsNullOrWhiteSpace(rawPath))
+                rawPath = WorkspacePathResolver.GetCurrentWorkspace();
+
+            if (!WorkspacePathResolver.TryResolvePath(rawPath, out var path, out var pathError))
+                return Task.FromResult(pathError);
 
             if (!Directory.Exists(path))
-                return Task.FromResult($"错误：目录不存在{path}");
+                return Task.FromResult($"错误：目录不存在：{path}");
 
             var count = 0;
             var sb = new StringBuilder();

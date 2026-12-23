@@ -27,6 +27,13 @@ namespace Agent.View.Controls
                 typeof(PortalWindow),
                 new PropertyMetadata(null));
 
+        public static readonly DependencyProperty TitleBarLeftContentProperty =
+            DependencyProperty.Register(
+                nameof(TitleBarLeftContent),
+                typeof(object),
+                typeof(PortalWindow),
+                new PropertyMetadata(null));
+
         public static readonly DependencyProperty StatusBarContentProperty =
             DependencyProperty.Register(
                 nameof(StatusBarContent),
@@ -84,7 +91,7 @@ namespace Agent.View.Controls
                 if (hwnd == IntPtr.Zero)
                     return;
 
-                var useDark = AppearanceTheme.ColorMode == ThemeColorMode.Dark ? 1 : 0;
+                var useDark = AppearanceTheme.IsDarkEffective ? 1 : 0;
                 DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int));
 
                 var cornerPref = DwmwcpRound;
@@ -113,6 +120,12 @@ namespace Agent.View.Controls
         {
             get => GetValue(TitleBarContentProperty);
             set => SetValue(TitleBarContentProperty, value);
+        }
+
+        public object TitleBarLeftContent
+        {
+            get => GetValue(TitleBarLeftContentProperty);
+            set => SetValue(TitleBarLeftContentProperty, value);
         }
 
         public object StatusBarContent

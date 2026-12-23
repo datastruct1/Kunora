@@ -50,12 +50,26 @@ namespace Agent.View.Base
         public bool CanExecute(object parameter)
         {
             if (_canExecute == null) return true;
+            if (parameter is T direct)
+                return _canExecute(direct);
+            if (parameter == null && !typeof(T).IsValueType)
+                return _canExecute(default(T));
             var typed = (T)Convert.ChangeType(parameter, typeof(T));
             return _canExecute(typed);
         }
 
         public void Execute(object parameter)
         {
+            if (parameter is T direct)
+            {
+                _execute(direct);
+                return;
+            }
+            if (parameter == null && !typeof(T).IsValueType)
+            {
+                _execute(default(T));
+                return;
+            }
             var typed = (T)Convert.ChangeType(parameter, typeof(T));
             _execute(typed);
         }

@@ -21,6 +21,7 @@ namespace Agent.View.Views
         private double _settingsAnchorOffsetY = -18.0;
         private int _transitionGeneration;
         private int _sidebarAnimGeneration;
+        private int _historySidebarAnimGeneration;
 
         public MainView()
         {
@@ -35,6 +36,7 @@ namespace Agent.View.Views
         {
             AttachViewModel(DataContext as MainViewModel);
             ApplySidebarState(_attachedVm == null || _attachedVm.IsSidebarOpen, immediate: true);
+            ApplyHistorySidebarState(_attachedVm != null && _attachedVm.IsHistorySidebarOpen, immediate: true);
             ApplyResponsiveLayout(ActualWidth);
         }
 
@@ -85,6 +87,31 @@ namespace Agent.View.Views
                 new DoubleAnimation(0.4, 1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
         }
 
+        private void ApplyHistorySidebarState(bool open, bool immediate = false)
+        {
+            ++_historySidebarAnimGeneration;
+            HistorySidebarTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+            HistorySidebar.BeginAnimation(OpacityProperty, null);
+
+            HistorySidebarColumn.Width = new GridLength(open ? 268 : 0);
+            HistorySidebar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+
+            if (!open || immediate)
+            {
+                HistorySidebarTranslate.X = 0;
+                HistorySidebar.Opacity = 1;
+                return;
+            }
+
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            HistorySidebarTranslate.BeginAnimation(
+                TranslateTransform.XProperty,
+                new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            HistorySidebar.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(0.4, 1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        }
+
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
             AttachViewModel(null);
@@ -117,6 +144,12 @@ namespace Agent.View.Views
             if (e.PropertyName == nameof(MainViewModel.IsSidebarOpen))
             {
                 ApplySidebarState(_attachedVm.IsSidebarOpen);
+                return;
+            }
+
+            if (e.PropertyName == nameof(MainViewModel.IsHistorySidebarOpen))
+            {
+                ApplyHistorySidebarState(_attachedVm.IsHistorySidebarOpen);
                 return;
             }
 
@@ -176,6 +209,43 @@ namespace Agent.View.Views
             if (item != null && item.IsEditing)
             {
                 item.CommitRenameCommand.Execute(null);
+            }
+        }
+
+        private void ComposerTextBox_PreviewDragOver(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effects = DragDropEffects.Copy;
+                e.Handled = true;
+            }
+        }
+
+        private void ComposerTextBox_PreviewDrop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+                return;
+
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files != null && files.Length > 0)
+            {
+                _attachedVm?.InsertDroppedFilePaths(files);
+                e.Handled = true;
+            }
+        }
+
+        private void ComposerTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                if (Clipboard.ContainsImage())
+                {
+                    var img = Clipboard.GetImage();
+                    if (img != null && _attachedVm != null && _attachedVm.TryAddClipboardImage(img))
+                    {
+                        e.Handled = true;
+                    }
+                }
             }
         }
 

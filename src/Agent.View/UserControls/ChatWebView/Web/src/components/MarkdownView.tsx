@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { Streamdown, defaultRehypePlugins } from 'streamdown';
+import 'streamdown/styles.css';
 import rehypeHighlight from 'rehype-highlight';
 import csharp from 'highlight.js/lib/languages/csharp';
 import delphi from 'highlight.js/lib/languages/delphi';
@@ -55,7 +55,16 @@ const LANGUAGES = {
   txt: plaintext
 };
 
-const REMARK_PLUGINS = [remarkGfm];
+const REHYPE_PLUGINS = [
+  ...Object.values(defaultRehypePlugins),
+  [rehypeHighlight, { languages: LANGUAGES, ignoreMissing: true, detect: false }] as any
+];
+
+const ANIMATED_OPTIONS = {
+  animation: 'fadeIn' as const,
+  duration: 140,
+  sep: 'word' as const
+};
 
 function extractText(node: React.ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') {
@@ -129,11 +138,6 @@ interface MarkdownViewProps {
 }
 
 export const MarkdownView: React.FC<MarkdownViewProps> = React.memo(({ content, isStreaming }) => {
-  const rehypePlugins = useMemo(
-    () => [[rehypeHighlight, { languages: LANGUAGES, ignoreMissing: true, detect: false }] as any],
-    []
-  );
-
   const components = useMemo(
     () => ({
       pre({ children }: { children?: React.ReactNode }) {
@@ -188,13 +192,18 @@ export const MarkdownView: React.FC<MarkdownViewProps> = React.memo(({ content, 
 
   return (
     <div className="md-body">
-      <ReactMarkdown
-        remarkPlugins={REMARK_PLUGINS}
-        rehypePlugins={rehypePlugins}
+      <Streamdown
+        className={`sd-root${isStreaming ? ' is-streaming' : ''}`}
+        mode="streaming"
+        isAnimating={Boolean(isStreaming)}
+        parseIncompleteMarkdown={true}
+        animated={ANIMATED_OPTIONS}
+        controls={false}
+        rehypePlugins={REHYPE_PLUGINS}
         components={components as any}
       >
         {content}
-      </ReactMarkdown>
+      </Streamdown>
     </div>
   );
 });

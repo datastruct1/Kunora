@@ -1,3 +1,6 @@
+using Agent.Core.Models;
+using System.Collections.Generic;
+
 namespace Agent.Core.Agent
 {
     public enum AgentEventType
@@ -5,7 +8,12 @@ namespace Agent.Core.Agent
         TextDelta,
         ReasoningDelta,
         ToolCallStarted,
-        ToolCallCompleted
+        ToolCallCompleted,
+        ToolOutputDelta,
+        UsageReported,
+        PlanUpdated,
+        ApprovalWaiting,
+        ApprovalResolved
     }
 
     /// <summary>
@@ -19,6 +27,9 @@ namespace Agent.Core.Agent
         public string ToolName { get; set; }
         public string ToolArgumentsJson { get; set; }
         public string ToolResult { get; set; }
+        public int PromptTokens { get; set; }
+        public int CompletionTokens { get; set; }
+        public IReadOnlyList<PlanStep> PlanSteps { get; set; }
 
         public static AgentEvent FromText(string text)
         {
@@ -55,6 +66,53 @@ namespace Agent.Core.Agent
                 Type = AgentEventType.ToolCallCompleted,
                 ToolName = toolName,
                 ToolResult = result
+            };
+        }
+
+        public static AgentEvent FromToolOutputDelta(string toolName, string chunk)
+        {
+            return new AgentEvent
+            {
+                Type = AgentEventType.ToolOutputDelta,
+                ToolName = toolName,
+                ToolResult = chunk
+            };
+        }
+
+        public static AgentEvent FromUsage(int promptTokens, int completionTokens)
+        {
+            return new AgentEvent
+            {
+                Type = AgentEventType.UsageReported,
+                PromptTokens = promptTokens,
+                CompletionTokens = completionTokens
+            };
+        }
+
+        public static AgentEvent FromPlanUpdated(IReadOnlyList<PlanStep> steps)
+        {
+            return new AgentEvent
+            {
+                Type = AgentEventType.PlanUpdated,
+                PlanSteps = steps
+            };
+        }
+
+        public static AgentEvent FromApprovalWaiting(string toolName)
+        {
+            return new AgentEvent
+            {
+                Type = AgentEventType.ApprovalWaiting,
+                ToolName = toolName
+            };
+        }
+
+        public static AgentEvent FromApprovalResolved(string toolName)
+        {
+            return new AgentEvent
+            {
+                Type = AgentEventType.ApprovalResolved,
+                ToolName = toolName
             };
         }
     }

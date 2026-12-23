@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -12,21 +13,19 @@ namespace Agent.View.Services
     public enum ThemeColorMode
     {
         Light,
-        Dark
+        Dark,
+        System
     }
 
     public enum UiVisualStyle
     {
         Default,
-        Material3,
-        Win11Fluent,
-        JetBrainsDev,
-        ScadaConsole
+        Win11Fluent
     }
 
     /// <summary>
     /// 全局外观与视觉风格引擎：
-    /// 支持 浅色/深色 × 5 套 UI 视觉风格（默认工业风 / Google Material 3 / Windows 11 Fluent / JetBrains 极客风 / SCADA 控制台）共 10 套组合，
+    /// 支持 浅色/深色/跟随系统 × 2 套 UI 视觉风格（默认工业风 / Windows 11 Fluent），
     /// 运行时动态切换画刷、圆角、边框厚度与投影并自动持久化。
     /// </summary>
     public static class AppearanceTheme
@@ -44,7 +43,11 @@ namespace Agent.View.Services
         private static readonly string PreferencePath = Path.Combine(ConfigDir, "appearance.json");
         private static readonly string LegacyPreferencePath = Path.Combine(ConfigDir, "theme.txt");
 
+        private static bool _systemEventsSubscribed;
+
         public static ThemeColorMode ColorMode { get; private set; } = ThemeColorMode.Light;
+        public static ThemeColorMode EffectiveColorMode { get; private set; } = ThemeColorMode.Light;
+        public static bool IsDarkEffective => EffectiveColorMode == ThemeColorMode.Dark;
         public static UiVisualStyle VisualStyle { get; private set; } = UiVisualStyle.Default;
 
         public static event EventHandler ThemeChanged;
@@ -52,16 +55,34 @@ namespace Agent.View.Services
         public static void Initialize()
         {
             LoadPreferences();
+            EffectiveColorMode = ResolveEffectiveColorMode(ColorMode);
             Apply(false);
+
+            if (!_systemEventsSubscribed)
+            {
+                SystemEvents.UserPreferenceChanged += OnSystemUserPreferenceChanged;
+                _systemEventsSubscribed = true;
+            }
+        }
+
+        public static void Shutdown()
+        {
+            if (_systemEventsSubscribed)
+            {
+                SystemEvents.UserPreferenceChanged -= OnSystemUserPreferenceChanged;
+                _systemEventsSubscribed = false;
+            }
         }
 
         public static void SetAppearance(ThemeColorMode colorMode, UiVisualStyle visualStyle)
         {
-            if (ColorMode == colorMode && VisualStyle == visualStyle)
+            var resolved = ResolveEffectiveColorMode(colorMode);
+            if (ColorMode == colorMode && VisualStyle == visualStyle && EffectiveColorMode == resolved)
                 return;
 
             ColorMode = colorMode;
             VisualStyle = visualStyle;
+            EffectiveColorMode = resolved;
             SavePreferences();
             Apply(SystemParameters.ClientAreaAnimation);
             ThemeChanged?.Invoke(null, EventArgs.Empty);
@@ -69,27 +90,72 @@ namespace Agent.View.Services
 
         public static string GetSummary()
         {
-            var modeText = ColorMode == ThemeColorMode.Dark ? "深色模式" : "浅色模式";
-            string styleText;
-            switch (VisualStyle)
+            string modeText;
+            switch (ColorMode)
             {
-                case UiVisualStyle.Material3:
-                    styleText = "Google Material 3";
+                case ThemeColorMode.Dark:
+                    modeText = "深色模式";
                     break;
-                case UiVisualStyle.Win11Fluent:
-                    styleText = "Windows 11 Fluent";
-                    break;
-                case UiVisualStyle.JetBrainsDev:
-                    styleText = "JetBrains 极客风";
-                    break;
-                case UiVisualStyle.ScadaConsole:
-                    styleText = "SCADA 控制台";
+                case ThemeColorMode.System:
+                    modeText = IsDarkEffective ? "跟随系统（深色）" : "跟随系统（浅色）";
                     break;
                 default:
-                    styleText = "默认工业风";
+                    modeText = "浅色模式";
                     break;
             }
+
+            var styleText = VisualStyle == UiVisualStyle.Win11Fluent
+                ? "Windows 11 Fluent"
+                : "默认工业风";
             return $"{modeText} · {styleText}";
+        }
+
+        private static ThemeColorMode ResolveEffectiveColorMode(ThemeColorMode mode)
+        {
+            return mode == ThemeColorMode.System ? DetectSystemColorMode() : mode;
+        }
+
+        private static ThemeColorMode DetectSystemColorMode()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    var value = key?.GetValue("AppsUseLightTheme");
+                    if (value is int intValue && intValue == 0)
+                        return ThemeColorMode.Dark;
+                }
+            }
+            catch
+            {
+                // 无法读取系统主题注册表时回退为浅色
+            }
+            return ThemeColorMode.Light;
+        }
+
+        private static void OnSystemUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (ColorMode != ThemeColorMode.System)
+                return;
+
+            var resolved = DetectSystemColorMode();
+            if (resolved == EffectiveColorMode)
+                return;
+
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null)
+                return;
+
+            dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ColorMode != ThemeColorMode.System)
+                    return;
+
+                EffectiveColorMode = resolved;
+                Apply(SystemParameters.ClientAreaAnimation);
+                ThemeChanged?.Invoke(null, EventArgs.Empty);
+            }));
         }
 
         private static void LoadPreferences()
@@ -148,14 +214,14 @@ namespace Agent.View.Services
                 return;
 
             var resources = Application.Current.Resources;
-            var palette = BuildPalette(ColorMode, VisualStyle);
+            var palette = BuildPalette(EffectiveColorMode, VisualStyle);
 
             foreach (var kv in palette)
             {
                 SetAnimatedBrush(resources, kv.Key, kv.Value, animate);
             }
 
-            ApplyShapeAndElevationTokens(resources, ColorMode, VisualStyle);
+            ApplyShapeAndElevationTokens(resources, EffectiveColorMode, VisualStyle);
         }
 
         private static void SetAnimatedBrush(ResourceDictionary resources, string key, string hex, bool animate)
@@ -181,25 +247,6 @@ namespace Agent.View.Services
         {
             switch (style)
             {
-                case UiVisualStyle.Material3:
-                    resources["RadiusXs"] = new CornerRadius(8);
-                    resources["RadiusSm"] = new CornerRadius(14);
-                    resources["RadiusMd"] = new CornerRadius(20);
-                    resources["ButtonCornerRadius"] = new CornerRadius(18);
-                    resources["ComposerCornerRadius"] = new CornerRadius(24);
-                    resources["AssistantBubbleCornerRadius"] = new CornerRadius(18);
-                    resources["SecondaryButtonBorderThickness"] = new Thickness(0);
-                    resources["ComposerDockBorderThickness"] = new Thickness(0);
-                    resources["AssistantBubbleBorderThickness"] = new Thickness(1);
-                    resources["ControlHeight"] = 34.0;
-                    resources["ControlHeightSm"] = 30.0;
-                    resources["CardElevationEffect"] = CreateElevationShadow(
-                        mode == ThemeColorMode.Dark ? "#000000" : "#1A3358",
-                        mode == ThemeColorMode.Dark ? 0.38 : 0.11,
-                        18,
-                        4);
-                    break;
-
                 case UiVisualStyle.Win11Fluent:
                     resources["RadiusXs"] = new CornerRadius(4);
                     resources["RadiusSm"] = new CornerRadius(8);
@@ -217,36 +264,6 @@ namespace Agent.View.Services
                         mode == ThemeColorMode.Dark ? 0.24 : 0.06,
                         mode == ThemeColorMode.Dark ? 12 : 10,
                         2);
-                    break;
-
-                case UiVisualStyle.JetBrainsDev:
-                    resources["RadiusXs"] = new CornerRadius(3);
-                    resources["RadiusSm"] = new CornerRadius(6);
-                    resources["RadiusMd"] = new CornerRadius(7);
-                    resources["ButtonCornerRadius"] = new CornerRadius(5);
-                    resources["ComposerCornerRadius"] = new CornerRadius(6);
-                    resources["AssistantBubbleCornerRadius"] = new CornerRadius(6);
-                    resources["SecondaryButtonBorderThickness"] = new Thickness(1);
-                    resources["ComposerDockBorderThickness"] = new Thickness(0, 1, 0, 0);
-                    resources["AssistantBubbleBorderThickness"] = new Thickness(1);
-                    resources["ControlHeight"] = 30.0;
-                    resources["ControlHeightSm"] = 26.0;
-                    resources["CardElevationEffect"] = CreateElevationShadow("#000000", 0, 0, 0);
-                    break;
-
-                case UiVisualStyle.ScadaConsole:
-                    resources["RadiusXs"] = new CornerRadius(1);
-                    resources["RadiusSm"] = new CornerRadius(2);
-                    resources["RadiusMd"] = new CornerRadius(2);
-                    resources["ButtonCornerRadius"] = new CornerRadius(2);
-                    resources["ComposerCornerRadius"] = new CornerRadius(2);
-                    resources["AssistantBubbleCornerRadius"] = new CornerRadius(2);
-                    resources["SecondaryButtonBorderThickness"] = new Thickness(1);
-                    resources["ComposerDockBorderThickness"] = new Thickness(0, 1, 0, 0);
-                    resources["AssistantBubbleBorderThickness"] = new Thickness(3, 0, 0, 0);
-                    resources["ControlHeight"] = 31.0;
-                    resources["ControlHeightSm"] = 27.0;
-                    resources["CardElevationEffect"] = CreateElevationShadow("#000000", 0, 0, 0);
                     break;
 
                 default:
@@ -282,19 +299,10 @@ namespace Agent.View.Services
 
         private static Dictionary<string, string> BuildPalette(ThemeColorMode mode, UiVisualStyle style)
         {
-            switch (style)
-            {
-                case UiVisualStyle.Material3:
-                    return mode == ThemeColorMode.Dark ? BuildMaterialDark() : BuildMaterialLight();
-                case UiVisualStyle.Win11Fluent:
-                    return mode == ThemeColorMode.Dark ? BuildWin11FluentDark() : BuildWin11FluentLight();
-                case UiVisualStyle.JetBrainsDev:
-                    return mode == ThemeColorMode.Dark ? BuildJetBrainsDark() : BuildJetBrainsLight();
-                case UiVisualStyle.ScadaConsole:
-                    return mode == ThemeColorMode.Dark ? BuildScadaDark() : BuildScadaLight();
-                default:
-                    return mode == ThemeColorMode.Dark ? BuildDefaultDark() : BuildDefaultLight();
-            }
+            if (style == UiVisualStyle.Win11Fluent)
+                return mode == ThemeColorMode.Dark ? BuildWin11FluentDark() : BuildWin11FluentLight();
+
+            return mode == ThemeColorMode.Dark ? BuildDefaultDark() : BuildDefaultLight();
         }
 
         // 1. 默认工业风 - 浅色（Siemens Petrol + Cool Slate）
@@ -438,150 +446,6 @@ namespace Agent.View.Services
 
                 ["TableHeaderBackgroundBrush"] = "#252E3C",
                 ["TableStripeBackgroundBrush"] = "#1F2631"
-            };
-        }
-
-        // 3. Google Material 3 - 浅色（鲜明蓝调 Tonal 画布 + 纯白抬升卡片 + 无边框 Tonal 次按钮）
-        private static Dictionary<string, string> BuildMaterialLight()
-        {
-            return new Dictionary<string, string>
-            {
-                ["AccentBrush"] = "#1A73E8",
-                ["AccentHoverBrush"] = "#1557B0",
-                ["AccentPressedBrush"] = "#124994",
-                ["AccentSoftBrush"] = "#D3E3FD",
-                ["AccentBorderBrush"] = "#A8C7FA",
-                ["AccentTextBrush"] = "#0B57D0",
-
-                ["AppBackgroundBrush"] = "#E9EFF8",
-                ["TitleBarBackgroundBrush"] = "#E3EAF6",
-                ["StatusBarBackgroundBrush"] = "#E3EAF6",
-                ["ChatCanvasBrush"] = "#EDF2FA",
-                ["ComposerDockBackgroundBrush"] = "#00FFFFFF",
-                ["SurfacePrimaryBrush"] = "#FFFFFF",
-                ["SurfaceSecondaryBrush"] = "#E5ECF7",
-                ["SurfaceSubtleBrush"] = "#DBE4F3",
-                ["SurfaceHoverBrush"] = "#D2DDEF",
-                ["SurfacePressedBrush"] = "#C4D3EB",
-
-                ["SecondaryButtonBackgroundBrush"] = "#D3E3FD",
-                ["SecondaryButtonHoverBrush"] = "#C2D7FA",
-                ["SecondaryButtonPressedBrush"] = "#A8C7FA",
-                ["SecondaryButtonForegroundBrush"] = "#041E49",
-                ["SecondaryButtonBorderBrush"] = "#00FFFFFF",
-
-                ["WindowActiveBorderBrush"] = "#AEC2DE",
-                ["WindowInactiveBorderBrush"] = "#CCD6E6",
-                ["BorderSubtleBrush"] = "#D8E1EE",
-                ["BorderDefaultBrush"] = "#BECBDD",
-                ["BorderHoverBrush"] = "#7EA2D6",
-
-                ["TextPrimaryBrush"] = "#1F1F1F",
-                ["TextSecondaryBrush"] = "#444746",
-                ["TextMutedBrush"] = "#6E7379",
-                ["TextOnAccentBrush"] = "#FFFFFF",
-
-                ["StatusSuccessBrush"] = "#146C2E",
-                ["StatusWarningBrush"] = "#B06000",
-                ["StatusDangerBrush"] = "#B3261E",
-                ["StatusDangerHoverBrush"] = "#9C1E17",
-                ["StatusDangerSoftBrush"] = "#FCE8E6",
-
-                ["ScrollThumbBrush"] = "#BCC7D8",
-                ["ScrollThumbHoverBrush"] = "#92A3BD",
-                ["ScrollThumbPressedBrush"] = "#7186A6",
-
-                ["UserMessageBackgroundBrush"] = "#C2E7FF",
-                ["UserMessageBorderBrush"] = "#A8D5F5",
-                ["AssistantMessageBackgroundBrush"] = "#FFFFFF",
-                ["AssistantBubbleBorderBrush"] = "#DCE4F2",
-
-                ["CodeBlockBackgroundBrush"] = "#F2F6FC",
-                ["CodeBlockHeaderBrush"] = "#E2EBF8",
-                ["CodeBlockBorderBrush"] = "#C9D8EE",
-                ["InlineCodeBackgroundBrush"] = "#E4ECF8",
-                ["InlineCodeForegroundBrush"] = "#0B57D0",
-
-                ["SyntaxKeywordBrush"] = "#1558D6",
-                ["SyntaxTypeBrush"] = "#007B83",
-                ["SyntaxStringBrush"] = "#137333",
-                ["SyntaxCommentBrush"] = "#6E7781",
-                ["SyntaxNumberBrush"] = "#B06000",
-
-                ["TableHeaderBackgroundBrush"] = "#E3EBF7",
-                ["TableStripeBackgroundBrush"] = "#F6F9FD"
-            };
-        }
-
-        // 4. Google Material 3 - 深色（深幽蓝黑画布 + 抬升卡片 + 无边框 Tonal 次按钮）
-        private static Dictionary<string, string> BuildMaterialDark()
-        {
-            return new Dictionary<string, string>
-            {
-                ["AccentBrush"] = "#5C9EFF",
-                ["AccentHoverBrush"] = "#78AFFF",
-                ["AccentPressedBrush"] = "#4088F5",
-                ["AccentSoftBrush"] = "#26406B",
-                ["AccentBorderBrush"] = "#3E67A8",
-                ["AccentTextBrush"] = "#A8C7FA",
-
-                ["AppBackgroundBrush"] = "#0C1017",
-                ["TitleBarBackgroundBrush"] = "#10151E",
-                ["StatusBarBackgroundBrush"] = "#10151E",
-                ["ChatCanvasBrush"] = "#0F131A",
-                ["ComposerDockBackgroundBrush"] = "#00FFFFFF",
-                ["SurfacePrimaryBrush"] = "#1B212C",
-                ["SurfaceSecondaryBrush"] = "#232A38",
-                ["SurfaceSubtleBrush"] = "#2B3445",
-                ["SurfaceHoverBrush"] = "#343F54",
-                ["SurfacePressedBrush"] = "#3E4B63",
-
-                ["SecondaryButtonBackgroundBrush"] = "#2A4369",
-                ["SecondaryButtonHoverBrush"] = "#355380",
-                ["SecondaryButtonPressedBrush"] = "#3F6296",
-                ["SecondaryButtonForegroundBrush"] = "#D3E3FD",
-                ["SecondaryButtonBorderBrush"] = "#00FFFFFF",
-
-                ["WindowActiveBorderBrush"] = "#3B4861",
-                ["WindowInactiveBorderBrush"] = "#262F3F",
-                ["BorderSubtleBrush"] = "#2A3343",
-                ["BorderDefaultBrush"] = "#3A465B",
-                ["BorderHoverBrush"] = "#6282B8",
-
-                ["TextPrimaryBrush"] = "#E4E8F1",
-                ["TextSecondaryBrush"] = "#C0C7D4",
-                ["TextMutedBrush"] = "#8A93A5",
-                ["TextOnAccentBrush"] = "#FFFFFF",
-
-                ["StatusSuccessBrush"] = "#6DD58C",
-                ["StatusWarningBrush"] = "#F2B84B",
-                ["StatusDangerBrush"] = "#F2B8B5",
-                ["StatusDangerHoverBrush"] = "#F9DEDC",
-                ["StatusDangerSoftBrush"] = "#412122",
-
-                ["ScrollThumbBrush"] = "#3D475C",
-                ["ScrollThumbHoverBrush"] = "#566480",
-                ["ScrollThumbPressedBrush"] = "#7081A3",
-
-                ["UserMessageBackgroundBrush"] = "#004A77",
-                ["UserMessageBorderBrush"] = "#196BA0",
-                ["AssistantMessageBackgroundBrush"] = "#1B212C",
-                ["AssistantBubbleBorderBrush"] = "#2C3648",
-
-                ["CodeBlockBackgroundBrush"] = "#12161E",
-                ["CodeBlockHeaderBrush"] = "#1A202B",
-                ["CodeBlockBorderBrush"] = "#2D3648",
-                ["InlineCodeBackgroundBrush"] = "#263042",
-                ["InlineCodeForegroundBrush"] = "#A8C7FA",
-
-                ["SyntaxKeywordBrush"] = "#8AB4F8",
-                ["SyntaxTypeBrush"] = "#78D9EC",
-                ["SyntaxStringBrush"] = "#81C995",
-                ["SyntaxCommentBrush"] = "#8A93A2",
-                ["SyntaxNumberBrush"] = "#FDD663",
-
-                ["TableHeaderBackgroundBrush"] = "#232B3A",
-                ["TableStripeBackgroundBrush"] = "#191F29"
             };
         }
 
@@ -729,292 +593,5 @@ namespace Agent.View.Services
             };
         }
 
-        // 7. JetBrains 极客开发风 - 浅色（IntelliJ / GitHub Light）
-        private static Dictionary<string, string> BuildJetBrainsLight()
-        {
-            return new Dictionary<string, string>
-            {
-                ["AccentBrush"] = "#3574F0",
-                ["AccentHoverBrush"] = "#2B65D9",
-                ["AccentPressedBrush"] = "#2356BD",
-                ["AccentSoftBrush"] = "#EDF3FF",
-                ["AccentBorderBrush"] = "#A8C4FA",
-                ["AccentTextBrush"] = "#2459C7",
-
-                ["AppBackgroundBrush"] = "#F2F4F7",
-                ["TitleBarBackgroundBrush"] = "#ECEFF3",
-                ["StatusBarBackgroundBrush"] = "#ECEFF3",
-                ["ChatCanvasBrush"] = "#FFFFFF",
-                ["ComposerDockBackgroundBrush"] = "#F7F8FA",
-                ["SurfacePrimaryBrush"] = "#FFFFFF",
-                ["SurfaceSecondaryBrush"] = "#F7F8FA",
-                ["SurfaceSubtleBrush"] = "#EBECF0",
-                ["SurfaceHoverBrush"] = "#E6E8EE",
-                ["SurfacePressedBrush"] = "#DFE1E5",
-
-                ["SecondaryButtonBackgroundBrush"] = "#FFFFFF",
-                ["SecondaryButtonHoverBrush"] = "#F7F8FA",
-                ["SecondaryButtonPressedBrush"] = "#EBECF0",
-                ["SecondaryButtonForegroundBrush"] = "#27282E",
-                ["SecondaryButtonBorderBrush"] = "#D3D5DB",
-
-                ["WindowActiveBorderBrush"] = "#AEB2BD",
-                ["WindowInactiveBorderBrush"] = "#D3D5DB",
-                ["BorderSubtleBrush"] = "#EBECF0",
-                ["BorderDefaultBrush"] = "#D3D5DB",
-                ["BorderHoverBrush"] = "#A8ADBD",
-
-                ["TextPrimaryBrush"] = "#1F2329",
-                ["TextSecondaryBrush"] = "#4F545F",
-                ["TextMutedBrush"] = "#7E838F",
-                ["TextOnAccentBrush"] = "#FFFFFF",
-
-                ["StatusSuccessBrush"] = "#1F883D",
-                ["StatusWarningBrush"] = "#9A6700",
-                ["StatusDangerBrush"] = "#CF222E",
-                ["StatusDangerHoverBrush"] = "#B51B26",
-                ["StatusDangerSoftBrush"] = "#FFEBE9",
-
-                ["ScrollThumbBrush"] = "#C9CDD6",
-                ["ScrollThumbHoverBrush"] = "#A4AAB6",
-                ["ScrollThumbPressedBrush"] = "#848B98",
-
-                ["UserMessageBackgroundBrush"] = "#EDF3FF",
-                ["UserMessageBorderBrush"] = "#BBD2FC",
-                ["AssistantMessageBackgroundBrush"] = "#F9FAFC",
-                ["AssistantBubbleBorderBrush"] = "#DFE1E5",
-
-                ["CodeBlockBackgroundBrush"] = "#F7F8FA",
-                ["CodeBlockHeaderBrush"] = "#EBECF0",
-                ["CodeBlockBorderBrush"] = "#D3D5DB",
-                ["InlineCodeBackgroundBrush"] = "#EBECF0",
-                ["InlineCodeForegroundBrush"] = "#2459C7",
-
-                ["SyntaxKeywordBrush"] = "#0033B3",
-                ["SyntaxTypeBrush"] = "#00627A",
-                ["SyntaxStringBrush"] = "#067D17",
-                ["SyntaxCommentBrush"] = "#8C8C8C",
-                ["SyntaxNumberBrush"] = "#1750EB",
-
-                ["TableHeaderBackgroundBrush"] = "#F2F4F7",
-                ["TableStripeBackgroundBrush"] = "#F9FAFC"
-            };
-        }
-
-        // 8. JetBrains 极客开发风 - 深色（JetBrains New UI / Darcula）
-        private static Dictionary<string, string> BuildJetBrainsDark()
-        {
-            return new Dictionary<string, string>
-            {
-                ["AccentBrush"] = "#3574F0",
-                ["AccentHoverBrush"] = "#4682FA",
-                ["AccentPressedBrush"] = "#2C63D1",
-                ["AccentSoftBrush"] = "#2E436E",
-                ["AccentBorderBrush"] = "#4A6CB0",
-                ["AccentTextBrush"] = "#7AA8FF",
-
-                ["AppBackgroundBrush"] = "#1E1F22",
-                ["TitleBarBackgroundBrush"] = "#2B2D30",
-                ["StatusBarBackgroundBrush"] = "#2B2D30",
-                ["ChatCanvasBrush"] = "#1E1F22",
-                ["ComposerDockBackgroundBrush"] = "#2B2D30",
-                ["SurfacePrimaryBrush"] = "#2B2D30",
-                ["SurfaceSecondaryBrush"] = "#26282E",
-                ["SurfaceSubtleBrush"] = "#313338",
-                ["SurfaceHoverBrush"] = "#393B40",
-                ["SurfacePressedBrush"] = "#43454A",
-
-                ["SecondaryButtonBackgroundBrush"] = "#2B2D30",
-                ["SecondaryButtonHoverBrush"] = "#393B40",
-                ["SecondaryButtonPressedBrush"] = "#43454A",
-                ["SecondaryButtonForegroundBrush"] = "#BCBEC4",
-                ["SecondaryButtonBorderBrush"] = "#4E5157",
-
-                ["WindowActiveBorderBrush"] = "#4B4E54",
-                ["WindowInactiveBorderBrush"] = "#35373C",
-                ["BorderSubtleBrush"] = "#35373C",
-                ["BorderDefaultBrush"] = "#43454A",
-                ["BorderHoverBrush"] = "#5A5D64",
-
-                ["TextPrimaryBrush"] = "#BCBEC4",
-                ["TextSecondaryBrush"] = "#9DA0A8",
-                ["TextMutedBrush"] = "#6F737A",
-                ["TextOnAccentBrush"] = "#FFFFFF",
-
-                ["StatusSuccessBrush"] = "#549159",
-                ["StatusWarningBrush"] = "#D9A343",
-                ["StatusDangerBrush"] = "#DB5C5C",
-                ["StatusDangerHoverBrush"] = "#E57373",
-                ["StatusDangerSoftBrush"] = "#402929",
-
-                ["ScrollThumbBrush"] = "#46484E",
-                ["ScrollThumbHoverBrush"] = "#5E6169",
-                ["ScrollThumbPressedBrush"] = "#757982",
-
-                ["UserMessageBackgroundBrush"] = "#253657",
-                ["UserMessageBorderBrush"] = "#3B568A",
-                ["AssistantMessageBackgroundBrush"] = "#26282E",
-                ["AssistantBubbleBorderBrush"] = "#393B40",
-
-                ["CodeBlockBackgroundBrush"] = "#191A1D",
-                ["CodeBlockHeaderBrush"] = "#26282E",
-                ["CodeBlockBorderBrush"] = "#393B40",
-                ["InlineCodeBackgroundBrush"] = "#313338",
-                ["InlineCodeForegroundBrush"] = "#7AA8FF",
-
-                ["SyntaxKeywordBrush"] = "#CF8E6D",
-                ["SyntaxTypeBrush"] = "#56A8F5",
-                ["SyntaxStringBrush"] = "#6AAB73",
-                ["SyntaxCommentBrush"] = "#7A7E85",
-                ["SyntaxNumberBrush"] = "#2AACB8",
-
-                ["TableHeaderBackgroundBrush"] = "#2B2D30",
-                ["TableStripeBackgroundBrush"] = "#23252A"
-            };
-        }
-
-        // 9. SCADA 控制台风 - 浅色（TIA Portal / HMI 硬朗金属面板 + 琥珀指示线）
-        private static Dictionary<string, string> BuildScadaLight()
-        {
-            return new Dictionary<string, string>
-            {
-                ["AccentBrush"] = "#006B70",
-                ["AccentHoverBrush"] = "#00575B",
-                ["AccentPressedBrush"] = "#004448",
-                ["AccentSoftBrush"] = "#DDF0F0",
-                ["AccentBorderBrush"] = "#7EB8BA",
-                ["AccentTextBrush"] = "#005458",
-
-                ["AppBackgroundBrush"] = "#D9E0E7",
-                ["TitleBarBackgroundBrush"] = "#CFD8E1",
-                ["StatusBarBackgroundBrush"] = "#CFD8E1",
-                ["ChatCanvasBrush"] = "#EBF0F4",
-                ["ComposerDockBackgroundBrush"] = "#E1E7ED",
-                ["SurfacePrimaryBrush"] = "#F7F9FB",
-                ["SurfaceSecondaryBrush"] = "#E4EAF0",
-                ["SurfaceSubtleBrush"] = "#DCE3EA",
-                ["SurfaceHoverBrush"] = "#D2DBE4",
-                ["SurfacePressedBrush"] = "#C4CFD9",
-
-                ["SecondaryButtonBackgroundBrush"] = "#F2F5F8",
-                ["SecondaryButtonHoverBrush"] = "#E4EAF0",
-                ["SecondaryButtonPressedBrush"] = "#D2DBE4",
-                ["SecondaryButtonForegroundBrush"] = "#17212B",
-                ["SecondaryButtonBorderBrush"] = "#9AA8B6",
-
-                ["WindowActiveBorderBrush"] = "#6F8091",
-                ["WindowInactiveBorderBrush"] = "#AAB7C4",
-                ["BorderSubtleBrush"] = "#C2CCD6",
-                ["BorderDefaultBrush"] = "#A7B4C2",
-                ["BorderHoverBrush"] = "#7B8C9E",
-
-                ["TextPrimaryBrush"] = "#17212B",
-                ["TextSecondaryBrush"] = "#3F4E5E",
-                ["TextMutedBrush"] = "#667586",
-                ["TextOnAccentBrush"] = "#FFFFFF",
-
-                ["StatusSuccessBrush"] = "#167A4D",
-                ["StatusWarningBrush"] = "#C97A00",
-                ["StatusDangerBrush"] = "#B8251E",
-                ["StatusDangerHoverBrush"] = "#9E1E18",
-                ["StatusDangerSoftBrush"] = "#FBE9E8",
-
-                ["ScrollThumbBrush"] = "#9AA8B7",
-                ["ScrollThumbHoverBrush"] = "#79899A",
-                ["ScrollThumbPressedBrush"] = "#5E6E80",
-
-                ["UserMessageBackgroundBrush"] = "#DCEEEE",
-                ["UserMessageBorderBrush"] = "#8FC2C4",
-                ["AssistantMessageBackgroundBrush"] = "#F7F9FB",
-                ["AssistantBubbleBorderBrush"] = "#C97A00",
-
-                ["CodeBlockBackgroundBrush"] = "#EEF2F6",
-                ["CodeBlockHeaderBrush"] = "#DCE3EA",
-                ["CodeBlockBorderBrush"] = "#B5C1CD",
-                ["InlineCodeBackgroundBrush"] = "#E2E8EE",
-                ["InlineCodeForegroundBrush"] = "#005458",
-
-                ["SyntaxKeywordBrush"] = "#004C99",
-                ["SyntaxTypeBrush"] = "#006B70",
-                ["SyntaxStringBrush"] = "#9A221A",
-                ["SyntaxCommentBrush"] = "#536875",
-                ["SyntaxNumberBrush"] = "#B56A00",
-
-                ["TableHeaderBackgroundBrush"] = "#DCE3EA",
-                ["TableStripeBackgroundBrush"] = "#F0F4F8"
-            };
-        }
-
-        // 10. SCADA 控制台风 - 深色（中控室深钢蓝 + 高对比青绿 + 琥珀遥测条）
-        private static Dictionary<string, string> BuildScadaDark()
-        {
-            return new Dictionary<string, string>
-            {
-                ["AccentBrush"] = "#009FA3",
-                ["AccentHoverBrush"] = "#00B5BA",
-                ["AccentPressedBrush"] = "#008387",
-                ["AccentSoftBrush"] = "#143238",
-                ["AccentBorderBrush"] = "#226870",
-                ["AccentTextBrush"] = "#3DDAD7",
-
-                ["AppBackgroundBrush"] = "#0E1217",
-                ["TitleBarBackgroundBrush"] = "#12171E",
-                ["StatusBarBackgroundBrush"] = "#12171E",
-                ["ChatCanvasBrush"] = "#141A22",
-                ["ComposerDockBackgroundBrush"] = "#182029",
-                ["SurfacePrimaryBrush"] = "#1B232D",
-                ["SurfaceSecondaryBrush"] = "#212B37",
-                ["SurfaceSubtleBrush"] = "#283442",
-                ["SurfaceHoverBrush"] = "#303E4E",
-                ["SurfacePressedBrush"] = "#394A5C",
-
-                ["SecondaryButtonBackgroundBrush"] = "#212B37",
-                ["SecondaryButtonHoverBrush"] = "#2D3A4A",
-                ["SecondaryButtonPressedBrush"] = "#394A5C",
-                ["SecondaryButtonForegroundBrush"] = "#E2E9F0",
-                ["SecondaryButtonBorderBrush"] = "#425266",
-
-                ["WindowActiveBorderBrush"] = "#48596D",
-                ["WindowInactiveBorderBrush"] = "#2B3644",
-                ["BorderSubtleBrush"] = "#2B3644",
-                ["BorderDefaultBrush"] = "#3B495B",
-                ["BorderHoverBrush"] = "#586C84",
-
-                ["TextPrimaryBrush"] = "#E2E9F0",
-                ["TextSecondaryBrush"] = "#A7B5C6",
-                ["TextMutedBrush"] = "#738396",
-                ["TextOnAccentBrush"] = "#FFFFFF",
-
-                ["StatusSuccessBrush"] = "#2BC48A",
-                ["StatusWarningBrush"] = "#F0A500",
-                ["StatusDangerBrush"] = "#EB5757",
-                ["StatusDangerHoverBrush"] = "#F27474",
-                ["StatusDangerSoftBrush"] = "#3B1E22",
-
-                ["ScrollThumbBrush"] = "#3E4D60",
-                ["ScrollThumbHoverBrush"] = "#556880",
-                ["ScrollThumbPressedBrush"] = "#6E84A0",
-
-                ["UserMessageBackgroundBrush"] = "#143238",
-                ["UserMessageBorderBrush"] = "#246670",
-                ["AssistantMessageBackgroundBrush"] = "#1B232D",
-                ["AssistantBubbleBorderBrush"] = "#F0A500",
-
-                ["CodeBlockBackgroundBrush"] = "#0F141B",
-                ["CodeBlockHeaderBrush"] = "#19212B",
-                ["CodeBlockBorderBrush"] = "#323F50",
-                ["InlineCodeBackgroundBrush"] = "#222D3A",
-                ["InlineCodeForegroundBrush"] = "#3DDAD7",
-
-                ["SyntaxKeywordBrush"] = "#4FC3F7",
-                ["SyntaxTypeBrush"] = "#4DD0E1",
-                ["SyntaxStringBrush"] = "#A5D6A7",
-                ["SyntaxCommentBrush"] = "#78909C",
-                ["SyntaxNumberBrush"] = "#FFB74D",
-
-                ["TableHeaderBackgroundBrush"] = "#202A36",
-                ["TableStripeBackgroundBrush"] = "#182029"
-            };
-        }
     }
 }

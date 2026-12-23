@@ -26,7 +26,7 @@ namespace Agent.Core.Tools
                 ["path"] = new JObject
                 {
                     ["type"] = "string",
-                    ["description"] = "要修改的文件绝对路径",
+                    ["description"] = "要修改的文件路径（支持相对当前工作区的路径）",
                 },
                 ["old_text"] = new JObject
                 {
@@ -49,41 +49,92 @@ namespace Agent.Core.Tools
 
         public Task<string> ExecuteAsync(JObject arguments, CancellationToken cancellationToken = default)
         {
-            var path = ((string)arguments?["path"])?.Trim();
-            if (string.IsNullOrWhiteSpace(path))
+            if (!WorkspacePathResolver.TryResolvePath((string)arguments?["path"], out var path, out var pathError))
             {
-                return Task.FromResult("错误：路径不存在");
+                return Task.FromResult(pathError);
             }
             var oldText = (string)arguments?["old_text"];
-            if (string.IsNullOrWhiteSpace(oldText))
+            if (string.IsNullOrEmpty(oldText))
             {
-                return Task.FromResult("空串无法定位");
+                return Task.FromResult("错误：old_text 不能为空。");
             }
-            var newText = (string)arguments?["new_text"];
-            if (newText == null)
+            var newTextToken = arguments?["new_text"];
+            if (newTextToken == null || newTextToken.Type == JTokenType.Null)
             {
                 return Task.FromResult("错误：缺少参数 new_text。");
             }
+            var newText = (string)newTextToken ?? string.Empty;
             var replaceAll = arguments?["replace_all"]?.Value<bool>() ?? false;
             if (!File.Exists(path))
             {
-                return Task.FromResult($"错误：文件{path}不存在");
+                return Task.FromResult($"错误：文件不存在：{path}");
             }
-            var content = File.ReadAllText(path, Encoding.UTF8);
-            var firstIndex = content.IndexOf(oldText, StringComparison.Ordinal);
-            if (firstIndex < 0)
+
+            try
             {
-                return Task.FromResult("错误：在文件中未找到指定的 old_text，请先用 read_file 核对原文。");
+                var content = File.ReadAllText(path, Encoding.UTF8);
+                var targetOld = oldText;
+                var targetNew = newText;
+
+                var count = CountOccurrences(content, targetOld);
+                if (count == 0 &&
+                    content.IndexOf("\r\n", StringComparison.Ordinal) >= 0 &&
+                    targetOld.IndexOf("\r\n", StringComparison.Ordinal) < 0)
+                {
+                    var crlfOld = targetOld.Replace("\n", "\r\n");
+                    var crlfCount = CountOccurrences(content, crlfOld);
+                    if (crlfCount > 0)
+                    {
+                        targetOld = crlfOld;
+                        targetNew = targetNew.Replace("\r\n", "\n").Replace("\n", "\r\n");
+                        count = crlfCount;
+                    }
+                }
+
+                if (count == 0)
+                {
+                    return Task.FromResult("错误：在文件中未找到指定的 old_text，请先用 read_file 核对原文。");
+                }
+                if (count > 1 && !replaceAll)
+                {
+                    return Task.FromResult($"错误：old_text 在文件中出现了 {count} 次，请补充更多上下文使其唯一，或将 replace_all 设为 true。");
+                }
+
+                string updated;
+                if (replaceAll)
+                {
+                    updated = content.Replace(targetOld, targetNew);
+                }
+                else
+                {
+                    var firstIndex = content.IndexOf(targetOld, StringComparison.Ordinal);
+                    updated = content.Substring(0, firstIndex) + targetNew +
+                        content.Substring(firstIndex + targetOld.Length);
+                }
+
+                ToolExecutionContext.Current?.CheckpointTracker?.RecordBeforeChange(path);
+                File.WriteAllText(path, updated, Utf8NoBom);
+                return Task.FromResult($"修改成功：{path}，共替换 {count} 处。");
             }
-            var secondIndex = content.IndexOf(oldText, firstIndex + oldText.Length, StringComparison.Ordinal);
-            if (secondIndex >= 0)
+            catch (Exception ex)
             {
-                return Task.FromResult("错误：old_text 在文件中匹配到多处，请提供更多上下文使其唯一，或将 replace_all 设为 true。");
+                return Task.FromResult($"错误：修改文件失败：{ex.Message}");
             }
-            var updated = content.Substring(0, firstIndex) + newText +
-                content.Substring(firstIndex + oldText.Length);
-            File.WriteAllText(path, updated, Utf8NoBom);
-            return Task.FromResult($"已成功修改文件：{path}");
+        }
+
+        private static int CountOccurrences(string text, string value)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(value))
+                return 0;
+
+            var count = 0;
+            var index = 0;
+            while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+            {
+                count++;
+                index += value.Length;
+            }
+            return count;
         }
     }
 }

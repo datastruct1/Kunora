@@ -24,7 +24,7 @@ namespace Agent.Core.Tools
                 ["path"] = new JObject()
                 {
                     ["type"] = "string",
-                    ["description"] = "要搜索的根目录绝对路径"
+                    ["description"] = "要搜索的根目录路径（支持相对当前工作区路径；若已绑定工作区可留空表示根目录）"
                 },
                 ["pattern"] = new JObject()
                 {
@@ -41,15 +41,19 @@ namespace Agent.Core.Tools
         };
         public Task<string> ExecuteAsync(JObject arguments, CancellationToken cancellationToken = default)
         {
-            var path = ((string)arguments?["path"])?.Trim();
+            var rawPath = ((string)arguments?["path"])?.Trim();
+            if (string.IsNullOrWhiteSpace(rawPath))
+                rawPath = WorkspacePathResolver.GetCurrentWorkspace();
+
+            if (!WorkspacePathResolver.TryResolvePath(rawPath, out var path, out var pathError))
+                return Task.FromResult(pathError);
+
             var pattern = ((string)arguments?["pattern"])?.Trim();
             if (string.IsNullOrWhiteSpace(pattern))
                 pattern = "*";
             var keyword = (string)arguments?["keyword"];
-            if (string.IsNullOrWhiteSpace(path))
-                return Task.FromResult("错误：缺少目录path");
             if (!Directory.Exists(path))
-                return Task.FromResult($"错误：目录{path}不存在");
+                return Task.FromResult($"错误：目录不存在：{path}");
             return Task.Run(() => Search(path, pattern, keyword, cancellationToken), cancellationToken);
         }
         private string Search(string path, string pattern, string keyword, CancellationToken cancellation)

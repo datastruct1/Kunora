@@ -41,5 +41,29 @@ namespace Agent.View.ViewModels
                 OnPropertyChanged(nameof(Message));
             }
         }
+
+        public double DurationSeconds
+        {
+            get => _message.DurationSeconds;
+            set
+            {
+                if (Math.Abs(_message.DurationSeconds - value) < 0.001)
+                    return;
+                _message.DurationSeconds = value;
+                OnPropertyChanged(nameof(DurationSeconds));
+            }
+        }
+
+        public double TokensPerSecond
+        {
+            get => _message.TokensPerSecond;
+            set
+            {
+                if (Math.Abs(_message.TokensPerSecond - value) < 0.001)
+                    return;
+                _message.TokensPerSecond = value;
+                OnPropertyChanged(nameof(TokensPerSecond));
+            }
+        }
     }
 }

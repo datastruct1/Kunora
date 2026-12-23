@@ -24,7 +24,7 @@ namespace Agent.Core.Tools
                 ["path"] = new JObject
                 {
                     ["type"] = "string",
-                    ["description"] = "要删除的文件绝对路径"
+                    ["description"] = "要删除的文件路径（支持相对当前工作区的路径）"
                 },
                 ["reason"] = new JObject
                 {
@@ -37,36 +37,32 @@ namespace Agent.Core.Tools
 
         public Task<string> ExecuteAsync(JObject arguments, CancellationToken cancellationToken = default)
         {
-            var path = ((string)arguments?["path"])?.Trim();
-            if (string.IsNullOrWhiteSpace(path))
+            if (!WorkspacePathResolver.TryResolvePath((string)arguments?["path"], out var path, out var pathError))
             {
-                return Task.FromResult("错误：path不存在");
+                return Task.FromResult(pathError);
             }
             var reason = (string)arguments?["reason"];
             if (string.IsNullOrWhiteSpace(reason))
             {
-                return Task.FromResult("错误：缺少错误原因reason");
+                return Task.FromResult("错误：缺少删除原因 reason。");
             }
             if (Directory.Exists(path))
             {
-                return Task.FromResult($"{path}不能是目录");
-            }
-            if (!Path.IsPathRooted(path))
-            {
-                return Task.FromResult($"错误：请提供绝对路径：{path}");
+                return Task.FromResult($"错误：delete_file 仅支持删除单个文件，不允许删除目录：{path}");
             }
             if (!File.Exists(path))
             {
-                return Task.FromResult($"{path}文件不存在");
+                return Task.FromResult($"错误：文件不存在：{path}");
             }
             try
             {
+                ToolExecutionContext.Current?.CheckpointTracker?.RecordBeforeChange(path);
                 File.Delete(path);
-                return Task.FromResult($"{path}文件删除成功");
+                return Task.FromResult($"已删除文件：{path}");
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                throw;
+                return Task.FromResult($"错误：删除文件失败：{ex.Message}");
             }
         }
     }

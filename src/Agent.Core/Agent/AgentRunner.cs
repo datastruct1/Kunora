@@ -33,17 +33,45 @@ namespace Agent.Core.Agent
             LlmOptions options,
             ChatSession session,
             IProgress<AgentEvent> progress,
-            CancellationToken cancellationToken = default(CancellationToken))
+            CancellationToken cancellationToken = default(CancellationToken),
+            FileCheckpointTracker checkpointTracker = null)
         {
             if (options == null)
                 throw new ArgumentNullException(nameof(options));
             if (session == null)
                 throw new ArgumentNullException(nameof(session));
 
+            string sessionId;
+            string sessionTitle;
+            string workspacePath;
+            lock (session.SyncRoot)
+            {
+                sessionId = session.Id;
+                sessionTitle = session.Title;
+                workspacePath = session.WorkspacePath;
+            }
+
             var toolDefinitions = _tools.GetDefinitions();
             var autoCompactCount = 0;
+            var toolFailureCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            const int maxConsecutiveSameFailure = 3;
 
-            for (var step = 0; step < MaxSteps; step++)
+            var execContext = new ToolExecutionContext(
+                sessionId,
+                workspacePath,
+                steps =>
+                {
+                    lock (session.SyncRoot)
+                    {
+                        session.CurrentPlan = new List<PlanStep>(steps);
+                    }
+                    progress?.Report(AgentEvent.FromPlanUpdated(steps));
+                },
+                checkpointTracker);
+
+            using (ToolExecutionContext.BeginScope(execContext))
+            {
+                for (var step = 0; step < MaxSteps; step++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (autoCompactCount < 2 && ContextManager.ShouldAutoCompact(session))
@@ -93,13 +121,17 @@ namespace Agent.Core.Agent
                         }
                         builder.Append(ev.ToolCallId, ev.ToolNameDelta, ev.ToolArgumentsDelta);
                     }
-                    else if (ev.Type == LlmStreamEventType.Usage && ev.PromptTokens > 0)
+                    else if (ev.Type == LlmStreamEventType.Usage && (ev.PromptTokens > 0 || ev.CompletionTokens > 0))
                     {
-                        lock (session.SyncRoot)
+                        if (ev.PromptTokens > 0)
                         {
-                            session.LastPromptTokens = ev.PromptTokens;
-                            session.LastCompletionTokens = ev.CompletionTokens;
+                            lock (session.SyncRoot)
+                            {
+                                session.LastPromptTokens = ev.PromptTokens;
+                                session.LastCompletionTokens = ev.CompletionTokens;
+                            }
                         }
+                        progress?.Report(AgentEvent.FromUsage(ev.PromptTokens, ev.CompletionTokens));
                     }
                 });
 
@@ -159,20 +191,95 @@ namespace Agent.Core.Agent
                     progress?.Report(AgentEvent.ToolStarted(tc.Name, tc.ArgumentsJson));
                     if (_tools.TryGet(tc.Name, out var tool)
                         && tool.RiskLevel != ToolRiskLevel.ReadOnly
+                        && options.ApprovalMode != ToolApprovalMode.FullAuto
                         && _toolApprovalService != null)
                     {
-                        var approvaled = await _toolApprovalService
-                            .ApprovalAsync(tc, tool.RiskLevel, cancellationToken).ConfigureAwait(false);
-                        if (!approvaled)
+                        var approvalRequest = ApprovalPreviewBuilder.Build(sessionId, workspacePath, tc, tool.RiskLevel, sessionTitle);
+
+                        bool alreadyApproved;
+                        lock (session.SyncRoot)
                         {
-                            const string deniedMsg = "错误：用户拒绝了本次工具调用，请勿强制重试，请向用户确认或改用其他方案。";
-                            progress?.Report(AgentEvent.ToolCompleted(tc.Name, "[用户已拒绝执行]"));
-                            toolResultMessages.Add(AgentMessage.ToolResult(tc.Id, deniedMsg));
-                            continue;
+                            alreadyApproved = tool.RiskLevel == ToolRiskLevel.Write &&
+                                              !approvalRequest.IsOutsideWorkspace &&
+                                              session.ApprovedToolsInSession.Contains(tc.Name);
+                        }
+
+                        if (!alreadyApproved)
+                        {
+                            progress?.Report(AgentEvent.FromApprovalWaiting(tc.Name));
+                            ToolApprovalDecision decision;
+                            try
+                            {
+                                decision = await _toolApprovalService
+                                    .ApproveAsync(approvalRequest, cancellationToken).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                progress?.Report(AgentEvent.FromApprovalResolved(tc.Name));
+                            }
+                            if (decision == null || decision.Action == ToolApprovalAction.Deny)
+                            {
+                                var feedback = decision?.Feedback?.Trim();
+                                var deniedMsg = string.IsNullOrWhiteSpace(feedback)
+                                    ? "错误：用户拒绝了本次工具调用，请勿强制重试，请向用户确认或改用其他方案。"
+                                    : $"错误：用户拒绝了本次工具调用，并给出反馈：「{feedback}」。请严格按用户反馈调整方案。";
+                                progress?.Report(AgentEvent.ToolCompleted(tc.Name,
+                                    string.IsNullOrWhiteSpace(feedback) ? "[用户已拒绝执行]" : $"[用户已拒绝：{feedback}]"));
+                                toolResultMessages.Add(AgentMessage.ToolResult(tc.Id, deniedMsg));
+                                continue;
+                            }
+
+                            if (decision.Action == ToolApprovalAction.AllowForSession &&
+                                tool.RiskLevel == ToolRiskLevel.Write &&
+                                !approvalRequest.IsOutsideWorkspace)
+                            {
+                                lock (session.SyncRoot)
+                                {
+                                    session.ApprovedToolsInSession.Add(tc.Name);
+                                }
+                            }
                         }
                     }
-                    var result = await _tools.ExecuteAsync(tc.Name, tc.ArgumentsJson, cancellationToken)
-                        .ConfigureAwait(false);
+                    execContext.OnToolOutputDelta = chunk =>
+                    {
+                        if (!string.IsNullOrEmpty(chunk))
+                        {
+                            progress?.Report(AgentEvent.FromToolOutputDelta(tc.Name, chunk));
+                        }
+                    };
+                    string result;
+                    try
+                    {
+                        result = await _tools.ExecuteAsync(tc.Name, tc.ArgumentsJson, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        execContext.OnToolOutputDelta = null;
+                    }
+
+                    var normalizedArgs = (tc.ArgumentsJson ?? string.Empty).Trim();
+                    var callKey = tc.Name + "|" + normalizedArgs;
+                    var isToolError = !string.IsNullOrEmpty(result) &&
+                                      result.StartsWith("错误", StringComparison.Ordinal);
+                    if (isToolError)
+                    {
+                        int count;
+                        toolFailureCounts.TryGetValue(callKey, out count);
+                        count++;
+                        toolFailureCounts[callKey] = count;
+
+                        if (count >= maxConsecutiveSameFailure)
+                        {
+                            result += "\n[系统提示：检测到你已连续 3 次用相同参数调用该工具均失败。" +
+                                      "请勿继续原样重试！请先换一种方法排查、修正参数，或直接向用户说明遇到的障碍。]";
+                        }
+                    }
+                    else
+                    {
+                        toolFailureCounts.Remove(callKey);
+                    }
+
                     progress?.Report(AgentEvent.ToolCompleted(tc.Name, result));
 
                     toolResultMessages.Add(AgentMessage.ToolResult(tc.Id, result));
@@ -185,9 +292,10 @@ namespace Agent.Core.Agent
                 }
             }
 
-            // 防止模型死循环调用工具：达到上限后禁用工具再做一次收尾总结
-            await RunFinalSummaryAsync(options, session, progress, cancellationToken)
-                .ConfigureAwait(false);
+                // 防止模型死循环调用工具：达到上限后禁用工具再做一次收尾总结
+                await RunFinalSummaryAsync(options, session, progress, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
 
         private async Task RunFinalSummaryAsync(
@@ -225,13 +333,17 @@ namespace Agent.Core.Agent
                     summaryBuilder.Append(ev.TextDelta);
                     progress?.Report(AgentEvent.FromText(ev.TextDelta));
                 }
-                else if (ev.Type == LlmStreamEventType.Usage && ev.PromptTokens > 0)
+                else if (ev.Type == LlmStreamEventType.Usage && (ev.PromptTokens > 0 || ev.CompletionTokens > 0))
                 {
-                    lock (session.SyncRoot)
+                    if (ev.PromptTokens > 0)
                     {
-                        session.LastPromptTokens = ev.PromptTokens;
-                        session.LastCompletionTokens = ev.CompletionTokens;
+                        lock (session.SyncRoot)
+                        {
+                            session.LastPromptTokens = ev.PromptTokens;
+                            session.LastCompletionTokens = ev.CompletionTokens;
+                        }
                     }
+                    progress?.Report(AgentEvent.FromUsage(ev.PromptTokens, ev.CompletionTokens));
                 }
             });
 
@@ -340,7 +452,10 @@ namespace Agent.Core.Agent
 
                 if (msg.Role == AgentRole.User)
                 {
-                    sb.AppendLine("[用户]: " + TruncateForCompact(msg.Content, 1000));
+                    var imgNote = msg.Images != null && msg.Images.Count > 0
+                        ? $" [附带 {msg.Images.Count} 张图片]"
+                        : string.Empty;
+                    sb.AppendLine("[用户]: " + TruncateForCompact(msg.Content, 1000) + imgNote);
                 }
                 else if (msg.Role == AgentRole.Assistant)
                 {

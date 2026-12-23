@@ -26,7 +26,7 @@ namespace Agent.Core.Tools
                 ["path"] = new JObject()
                 {
                     ["type"] = "string",
-                    ["description"] = "要写入的目标文件绝对路径"
+                    ["description"] = "要写入的目标文件路径（支持相对当前工作区的路径）"
                 },
                 ["content"] = new JObject
                 {
@@ -43,10 +43,9 @@ namespace Agent.Core.Tools
         };
         public Task<string> ExecuteAsync(JObject arguments, CancellationToken cancellationToken = default)
         {
-            var path = ((string)arguments?["path"])?.Trim();
-            if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path))
+            if (!WorkspacePathResolver.TryResolvePath((string)arguments?["path"], out var path, out var pathError))
             {
-                return Task.FromResult("错误：缺少目录path");
+                return Task.FromResult(pathError);
             }
             if (Directory.Exists(path))
             {
@@ -69,6 +68,7 @@ namespace Agent.Core.Tools
             {
                 if (!string.IsNullOrWhiteSpace(dir))
                     Directory.CreateDirectory(dir);
+                ToolExecutionContext.Current?.CheckpointTracker?.RecordBeforeChange(path);
                 File.WriteAllText(path, content, Utf8NoBom);
                 var lineCount = content.Length == 0 ? 0 : content.Split('\n').Length;
                 var action = existed ? "覆盖" : "新建";
@@ -76,15 +76,15 @@ namespace Agent.Core.Tools
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Task.FromResult($"错误：没有删除权限或文件为只读：{ex.Message}");
+                return Task.FromResult($"错误：没有写入权限或文件为只读：{ex.Message}");
             }
             catch (IOException ex)
             {
-                return Task.FromResult($"错误：删除失败，文件可能正在被占用：{ex.Message}");
+                return Task.FromResult($"错误：写入失败，文件可能正在被占用：{ex.Message}");
             }
             catch (Exception ex)
             {
-                return Task.FromResult($"错误：删除文件时发生异常：{ex.Message}");
+                return Task.FromResult($"错误：写入文件时发生异常：{ex.Message}");
             }
         }
     }
