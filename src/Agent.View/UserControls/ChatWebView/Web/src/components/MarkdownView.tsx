@@ -1,64 +1,22 @@
-import React, { useMemo, useState } from 'react';
-import { Streamdown, defaultRehypePlugins } from 'streamdown';
-import 'streamdown/styles.css';
-import rehypeHighlight from 'rehype-highlight';
-import csharp from 'highlight.js/lib/languages/csharp';
-import delphi from 'highlight.js/lib/languages/delphi';
-import json from 'highlight.js/lib/languages/json';
-import bash from 'highlight.js/lib/languages/bash';
-import powershell from 'highlight.js/lib/languages/powershell';
-import xml from 'highlight.js/lib/languages/xml';
-import sql from 'highlight.js/lib/languages/sql';
-import javascript from 'highlight.js/lib/languages/javascript';
-import typescript from 'highlight.js/lib/languages/typescript';
-import python from 'highlight.js/lib/languages/python';
-import cpp from 'highlight.js/lib/languages/cpp';
-import c from 'highlight.js/lib/languages/c';
-import yaml from 'highlight.js/lib/languages/yaml';
-import ini from 'highlight.js/lib/languages/ini';
-import markdown from 'highlight.js/lib/languages/markdown';
-import plaintext from 'highlight.js/lib/languages/plaintext';
+import React, { useMemo } from 'react';
+import { Streamdown, type StreamdownTranslations } from 'streamdown';
+import { code } from '@streamdown/code';
+import { mermaid } from '@streamdown/mermaid';
+import { createMathPlugin } from '@streamdown/math';
+import { cjk } from '@streamdown/cjk';
 
-const LANGUAGES = {
-  csharp,
-  cs: csharp,
-  pascal: delphi,
-  delphi,
-  scl: delphi,
-  st: delphi,
-  iec: delphi,
-  json,
-  bash,
-  sh: bash,
-  shell: bash,
-  powershell,
-  ps1: powershell,
-  xml,
-  xaml: xml,
-  html: xml,
-  sql,
-  javascript,
-  js: javascript,
-  typescript,
-  ts: typescript,
-  python,
-  py: python,
-  cpp,
-  c,
-  yaml,
-  yml: yaml,
-  ini,
-  markdown,
-  md: markdown,
-  plaintext,
-  text: plaintext,
-  txt: plaintext
+const math = createMathPlugin({
+  singleDollarTextMath: true
+});
+
+const PLUGINS = {
+  code,
+  mermaid,
+  math,
+  cjk
 };
 
-const REHYPE_PLUGINS = [
-  ...Object.values(defaultRehypePlugins),
-  [rehypeHighlight, { languages: LANGUAGES, ignoreMissing: true, detect: false }] as any
-];
+const SHIKI_THEMES: [string, string] = ['github-light', 'github-dark'];
 
 const ANIMATED_OPTIONS = {
   animation: 'fadeIn' as const,
@@ -66,146 +24,97 @@ const ANIMATED_OPTIONS = {
   sep: 'word' as const
 };
 
-function extractText(node: React.ReactNode): string {
-  if (typeof node === 'string' || typeof node === 'number') {
-    return String(node);
-  }
-  if (Array.isArray(node)) {
-    return node.map(extractText).join('');
-  }
-  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
-    return extractText(node.props.children);
-  }
-  return '';
-}
+const CONTROLS_CONFIG = {
+  code: true,
+  table: true,
+  mermaid: true,
+  image: true
+};
 
-function copyText(text: string) {
-  if (window.chrome?.webview) {
-    window.chrome.webview.postMessage({ type: 'copy', text });
-    return;
-  }
-  navigator.clipboard?.writeText(text).catch(() => {});
-}
+const LINK_SAFETY_CONFIG = {
+  enabled: true
+};
 
-interface CodeBlockProps {
-  language: string;
-  rawText: string;
-  children: React.ReactNode;
-}
-
-const CodeBlockCard: React.FC<CodeBlockProps> = ({ language, rawText, children }) => {
-  const [copied, setCopied] = useState(false);
-
-  const lineCount = useMemo(() => {
-    const trimmed = rawText.replace(/\n$/, '');
-    return trimmed.length === 0 ? 0 : trimmed.split('\n').length;
-  }, [rawText]);
-
-  const headerLabel = language
-    ? `${language.toUpperCase()}${lineCount > 0 ? ` · ${lineCount} 行` : ''}`
-    : lineCount > 0
-      ? `CODE · ${lineCount} 行`
-      : 'CODE';
-
-  const handleCopy = () => {
-    copyText(rawText.replace(/\n$/, ''));
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  };
-
-  return (
-    <div className="code-card">
-      <div className="code-header">
-        <span>{headerLabel}</span>
-        <button
-          type="button"
-          className={`code-copy-btn${copied ? ' copied' : ''}`}
-          onClick={handleCopy}
-        >
-          {copied ? '已复制 ✓' : '复制'}
-        </button>
-      </div>
-      <pre className="code-pre">
-        <code>{children}</code>
-      </pre>
-    </div>
-  );
+const ZH_TRANSLATIONS: Partial<StreamdownTranslations> = {
+  close: '关闭',
+  copied: '已复制',
+  copyCode: '复制代码',
+  copyLink: '复制链接',
+  copyTable: '复制表格',
+  copyTableAsCsv: '复制为 CSV',
+  copyTableAsMarkdown: '复制为 Markdown',
+  copyTableAsTsv: '复制为 TSV',
+  downloadDiagram: '下载图表',
+  downloadDiagramAsMmd: '下载 MMD 源码',
+  downloadDiagramAsPng: '下载 PNG 图片',
+  downloadDiagramAsSvg: '下载 SVG 矢量图',
+  downloadFile: '下载文件',
+  downloadImage: '下载图片',
+  downloadTable: '下载表格',
+  downloadTableAsCsv: '下载为 CSV',
+  downloadTableAsMarkdown: '下载为 Markdown',
+  errorMermaid: 'Mermaid 图表渲染失败',
+  exitFullscreen: '退出全屏',
+  externalLinkWarning: '即将打开外部链接，请确认该地址是否安全：',
+  imageNotAvailable: '图片不可用',
+  mermaidAriaLabel: 'Mermaid 图表',
+  mermaidFormatMmd: 'MMD 源码',
+  mermaidFormatPng: 'PNG 图片',
+  mermaidFormatSvg: 'SVG 矢量图',
+  openExternalLink: '打开外部链接',
+  openLink: '打开链接',
+  resetView: '重置视图',
+  tableFormatCsv: 'CSV',
+  tableFormatMarkdown: 'Markdown',
+  tableFormatTsv: 'TSV',
+  viewFullscreen: '全屏查看',
+  zoomIn: '放大',
+  zoomOut: '缩小'
 };
 
 interface MarkdownViewProps {
   content: string;
   isStreaming?: boolean;
+  isDark?: boolean;
 }
 
-export const MarkdownView: React.FC<MarkdownViewProps> = React.memo(({ content, isStreaming }) => {
-  const components = useMemo(
-    () => ({
-      pre({ children }: { children?: React.ReactNode }) {
-        if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(children)) {
-          const className = children.props.className || '';
-          const match = /language-([^\s]+)/i.exec(className);
-          const lang = match ? match[1] : '';
-          const rawText = extractText(children.props.children);
-          return (
-            <CodeBlockCard language={lang} rawText={rawText}>
-              {children.props.children}
-            </CodeBlockCard>
-          );
+export const MarkdownView: React.FC<MarkdownViewProps> = React.memo(
+  ({ content, isStreaming, isDark }) => {
+    const mermaidOptions = useMemo(
+      () => ({
+        config: {
+          theme: isDark ? 'dark' : 'default'
         }
-        return <pre className="code-pre">{children}</pre>;
-      },
-      code({ className, children, ...props }: React.HTMLAttributes<HTMLElement>) {
-        if (!className) {
-          return (
-            <code className="inline-code" {...props}>
-              {children}
-            </code>
-          );
-        }
-        return (
-          <code className={className} {...props}>
-            {children}
-          </code>
-        );
-      },
-      table({ children }: { children?: React.ReactNode }) {
-        return (
-          <div className="table-wrap">
-            <table className="md-table">{children}</table>
-          </div>
-        );
-      },
-      a({ href, children }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
-        return (
-          <a href={href} target="_blank" rel="noreferrer" title={href}>
-            {children}
-          </a>
-        );
-      }
-    }),
-    []
-  );
+      }),
+      [isDark]
+    );
 
-  if (!content) {
-    return isStreaming ? <div className="msg-placeholder">正在生成回复...</div> : null;
+    if (!content) {
+      return isStreaming ? <div className="msg-placeholder">正在生成回复...</div> : null;
+    }
+
+    return (
+      <div className="md-body">
+        <Streamdown
+          className="sd-root"
+          mode="streaming"
+          isAnimating={Boolean(isStreaming)}
+          parseIncompleteMarkdown={true}
+          animated={ANIMATED_OPTIONS}
+          caret={isStreaming ? 'block' : undefined}
+          plugins={PLUGINS}
+          shikiTheme={SHIKI_THEMES}
+          mermaid={mermaidOptions}
+          lineNumbers={true}
+          controls={CONTROLS_CONFIG}
+          linkSafety={LINK_SAFETY_CONFIG}
+          translations={ZH_TRANSLATIONS}
+        >
+          {content}
+        </Streamdown>
+      </div>
+    );
   }
-
-  return (
-    <div className="md-body">
-      <Streamdown
-        className={`sd-root${isStreaming ? ' is-streaming' : ''}`}
-        mode="streaming"
-        isAnimating={Boolean(isStreaming)}
-        parseIncompleteMarkdown={true}
-        animated={ANIMATED_OPTIONS}
-        controls={false}
-        rehypePlugins={REHYPE_PLUGINS}
-        components={components as any}
-      >
-        {content}
-      </Streamdown>
-    </div>
-  );
-});
+);
 
 MarkdownView.displayName = 'MarkdownView';

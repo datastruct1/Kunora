@@ -13,6 +13,7 @@ interface MessageItemProps {
   isRewindTarget?: boolean;
   isRewindDimmed?: boolean;
   isRetryable?: boolean;
+  isDark?: boolean;
 }
 
 function formatDuration(seconds: number): string {
@@ -36,7 +37,8 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(
     disableRewind,
     isRewindTarget,
     isRewindDimmed,
-    isRetryable
+    isRetryable,
+    isDark
   }) => {
     const [expanded, setExpanded] = useState(false);
     const livePreRef = useRef<HTMLPreElement | null>(null);
@@ -141,7 +143,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(
             </span>
             <span className="msg-time">{item.time}</span>
           </div>
-          <MarkdownView content={item.content || ''} isStreaming={item.isStreaming} />
+          <MarkdownView content={item.content || ''} isStreaming={item.isStreaming} isDark={isDark} />
           {showMetrics && (
             <div className="msg-metrics-footer">
               {hasSpeed && <span>{item.tokensPerSecond!.toFixed(1)} tok/s</span>}

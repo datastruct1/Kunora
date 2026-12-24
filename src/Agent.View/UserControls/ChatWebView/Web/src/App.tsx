@@ -5,13 +5,14 @@ import { MessageItem } from './components/MessageItem';
 function applyTheme(theme: ThemeTokens) {
   const root = document.documentElement;
   root.setAttribute('data-theme', theme.isDark ? 'dark' : 'light');
+  root.classList.toggle('dark', theme.isDark);
   root.style.setProperty('--bg-canvas', theme.bgCanvas);
   root.style.setProperty('--bg-surface', theme.bgSurface);
   root.style.setProperty('--bg-secondary', theme.bgSecondary);
   root.style.setProperty('--text-primary', theme.textPrimary);
   root.style.setProperty('--text-secondary', theme.textSecondary);
   root.style.setProperty('--text-muted', theme.textMuted);
-  root.style.setProperty('--accent', theme.accent);
+  root.style.setProperty('--brand-accent', theme.accent);
   root.style.setProperty('--accent-soft', theme.accentSoft);
   root.style.setProperty('--accent-border', theme.accentBorder);
   root.style.setProperty('--accent-text', theme.accentText);
@@ -31,6 +32,24 @@ function applyTheme(theme: ThemeTokens) {
   root.style.setProperty('--font-mono', theme.fontMono);
   root.style.setProperty('--radius-sm', theme.radiusSm);
   root.style.setProperty('--radius-md', theme.radiusMd);
+
+  // Streamdown / shadcn design tokens
+  root.style.setProperty('--background', theme.bgSurface);
+  root.style.setProperty('--foreground', theme.textPrimary);
+  root.style.setProperty('--card', theme.bgSurface);
+  root.style.setProperty('--card-foreground', theme.textPrimary);
+  root.style.setProperty('--popover', theme.bgSurface);
+  root.style.setProperty('--popover-foreground', theme.textPrimary);
+  root.style.setProperty('--primary', theme.accent);
+  root.style.setProperty('--primary-foreground', '#ffffff');
+  root.style.setProperty('--secondary', theme.bgSecondary);
+  root.style.setProperty('--secondary-foreground', theme.textPrimary);
+  root.style.setProperty('--muted', theme.bgSecondary);
+  root.style.setProperty('--muted-foreground', theme.textMuted);
+  root.style.setProperty('--accent', theme.accentSoft);
+  root.style.setProperty('--accent-foreground', theme.accentText);
+  root.style.setProperty('--input', theme.borderDefault);
+  root.style.setProperty('--ring', theme.accent);
 }
 
 interface PendingDelta {
@@ -43,6 +62,7 @@ export const App: React.FC = () => {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [modelName, setModelName] = useState('未选择模型');
   const [isRunning, setIsRunning] = useState(false);
+  const [isDark, setIsDark] = useState(false);
   const [pendingRewindItemId, setPendingRewindItemId] = useState('');
   const [retryableItemId, setRetryableItemId] = useState('');
   const [lightboxImage, setLightboxImage] = useState<ChatImage | null>(null);
@@ -160,6 +180,7 @@ export const App: React.FC = () => {
 
       switch (msg.type) {
         case 'theme':
+          setIsDark(Boolean(msg.theme?.isDark));
           applyTheme(msg.theme);
           break;
         case 'setModel':
@@ -330,6 +351,7 @@ export const App: React.FC = () => {
               isRewindTarget={idx === pendingIdx}
               isRewindDimmed={pendingIdx >= 0 && idx >= pendingIdx}
               isRetryable={item.id === retryableItemId}
+              isDark={isDark}
             />
           </React.Fragment>
         ))}
