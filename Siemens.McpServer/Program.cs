@@ -21,6 +21,7 @@ namespace Siemens.McpServer
                 string line;
                 while ((line = Console.In.ReadLine()) != null)
                 {
+                    line = line.TrimStart('\uFEFF');
                     if (string.IsNullOrWhiteSpace(line))
                         continue;
 

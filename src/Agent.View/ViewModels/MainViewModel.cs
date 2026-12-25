@@ -2371,6 +2371,55 @@ namespace Agent.View.ViewModels
             var sourceLabel = _isContextLimitFromProvider ? "供应商接口" : "模型默认";
 
             ContextPopupSourceLabel = sourceLabel;
+
+            var lastPromptTokens = 0;
+            var lastCompletionTokens = 0;
+            long totalConsumed = 0;
+            var hasAssistantReply = false;
+
+            if (_currentSession != null)
+            {
+                lock (_currentSession.SyncRoot)
+                {
+                    lastPromptTokens = _currentSession.LastPromptTokens;
+                    lastCompletionTokens = _currentSession.LastCompletionTokens;
+                    totalConsumed = _currentSession.TotalTokensConsumed;
+                    hasAssistantReply = _currentSession.Messages != null &&
+                                        _currentSession.Messages.Any(m => m != null && m.Role == AgentRole.Assistant);
+                }
+
+                if (totalConsumed <= 0 &&
+                    _sessionStates.TryGetValue(_currentSession.Id, out var runtimeState) &&
+                    runtimeState.TurnTotalTokensReported > 0)
+                {
+                    totalConsumed = runtimeState.TurnTotalTokensReported;
+                }
+            }
+
+            var hasProviderResponse = _currentSession != null &&
+                                      (lastPromptTokens > 0 || totalConsumed > 0 || hasAssistantReply);
+
+            if (!hasProviderResponse)
+            {
+                ContextUsagePercent = 0;
+                ContextRingArcGeometry = Geometry.Empty;
+                ContextPercentLabel = "0%";
+                ContextUsageLevel = 0;
+                ContextUsageText = $"0 / {maxLabel}";
+                ContextTotalConsumedText = "0 tokens";
+                ContextPopupSummary = $"等待服务商首次回复后统计 · 已加载 {breakdown.ToolCount} 个工具/技能";
+                ContextUsageToolTip = $"等待服务商响应（上限 {maxLabel}，{sourceLabel}）· 点击查看详情";
+
+                ContextBreakdownItems.Clear();
+                AddBreakdownRow("系统提示与规则", 0, maxTokens);
+                AddBreakdownRow("工具与技能定义", 0, maxTokens);
+                AddBreakdownRow("早期压缩摘要", 0, maxTokens);
+                AddBreakdownRow("用户消息（含图片）", 0, maxTokens);
+                AddBreakdownRow("助手回复与调用", 0, maxTokens);
+                AddBreakdownRow("工具返回结果", 0, maxTokens);
+                return;
+            }
+
             ContextPopupSummary = $"已压缩 {breakdown.CompactionCount} 次 · 已归档 {breakdown.SummarizedMessageCount} 条 · 活跃 {breakdown.ActiveMessageCount} 条 · 已加载 {breakdown.ToolCount} 个工具/技能";
 
             var displayTokens = breakdown.UsedTokens;
@@ -2384,33 +2433,10 @@ namespace Agent.View.ViewModels
                 ? $"{displayTokens / 1000.0:0.0}k / {maxLabel}"
                 : $"{displayTokens} / {maxLabel}";
 
-            if (_currentSession == null)
-            {
-                ContextTotalConsumedText = "0 tokens";
-                ContextUsageToolTip = $"点击查看上下文构成（上限 {maxLabel}，{sourceLabel}）";
-            }
-            else
-            {
-                int lastPromptTokens;
-                int lastCompletionTokens;
-                long totalConsumed;
-                lock (_currentSession.SyncRoot)
-                {
-                    lastPromptTokens = _currentSession.LastPromptTokens;
-                    lastCompletionTokens = _currentSession.LastCompletionTokens;
-                    totalConsumed = _currentSession.TotalTokensConsumed;
-                }
-                if (totalConsumed <= 0 &&
-                    _sessionStates.TryGetValue(_currentSession.Id, out var runtimeState) &&
-                    runtimeState.TurnTotalTokensReported > 0)
-                {
-                    totalConsumed = runtimeState.TurnTotalTokensReported;
-                }
-                ContextTotalConsumedText = FormatTotalTokens(totalConsumed);
-                ContextUsageToolTip = lastPromptTokens > 0
-                    ? $"上下文已用 {ContextPercentLabel}（输入 {lastPromptTokens} / 输出 {lastCompletionTokens} tokens，上限 {maxLabel}）· 点击查看明细"
-                    : $"上下文已用 {ContextPercentLabel}（本地估算约 {displayTokens} tokens，上限 {maxLabel}）· 点击查看明细";
-            }
+            ContextTotalConsumedText = FormatTotalTokens(totalConsumed);
+            ContextUsageToolTip = lastPromptTokens > 0
+                ? $"上下文已用 {ContextPercentLabel}（输入 {lastPromptTokens} / 输出 {lastCompletionTokens} tokens，上限 {maxLabel}）· 点击查看明细"
+                : $"上下文已用 {ContextPercentLabel}（本地估算约 {displayTokens} tokens，上限 {maxLabel}）· 点击查看明细";
 
             ContextBreakdownItems.Clear();
             AddBreakdownRow("系统提示与规则", breakdown.SystemAndRulesTokens, maxTokens);

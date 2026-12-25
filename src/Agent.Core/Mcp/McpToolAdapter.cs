@@ -46,7 +46,7 @@ namespace Agent.Core.Mcp
             var lower = (toolName ?? string.Empty).ToLowerInvariant();
             if (lower.Contains("download") || lower.Contains("delete") || lower.Contains("compile"))
                 return ToolRiskLevel.Dangerous;
-            if (lower.Contains("import") || lower.Contains("write") || lower.Contains("create") || lower.Contains("update"))
+            if (lower.Contains("import") || lower.Contains("write") || lower.Contains("create") || lower.Contains("update") || lower.Contains("save"))
                 return ToolRiskLevel.Write;
             return ToolRiskLevel.ReadOnly;
         }
