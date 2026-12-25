@@ -71,11 +71,45 @@ namespace Agent.View.Controls
         {
             AppearanceTheme.ThemeChanged += OnAppearanceThemeChanged;
             ApplyDwmWindowAttributes();
+
+            var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            source?.AddHook(WndProc);
         }
 
         private void OnPortalClosed(object sender, EventArgs e)
         {
             AppearanceTheme.ThemeChanged -= OnAppearanceThemeChanged;
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WmGetMinMaxInfo)
+            {
+                WmGetMinMaxInfoHandler(hwnd, lParam);
+                handled = true;
+            }
+            return IntPtr.Zero;
+        }
+
+        private static void WmGetMinMaxInfoHandler(IntPtr hwnd, IntPtr lParam)
+        {
+            var mmi = (MinMaxInfo)Marshal.PtrToStructure(lParam, typeof(MinMaxInfo));
+            var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero)
+            {
+                var monitorInfo = new MonitorInfo();
+                monitorInfo.cbSize = Marshal.SizeOf(typeof(MonitorInfo));
+                if (GetMonitorInfo(monitor, monitorInfo))
+                {
+                    var rcWork = monitorInfo.rcWork;
+                    var rcMonitor = monitorInfo.rcMonitor;
+                    mmi.ptMaxPosition.x = Math.Abs(rcWork.left - rcMonitor.left);
+                    mmi.ptMaxPosition.y = Math.Abs(rcWork.top - rcMonitor.top);
+                    mmi.ptMaxSize.x = Math.Abs(rcWork.right - rcWork.left);
+                    mmi.ptMaxSize.y = Math.Abs(rcWork.bottom - rcWork.top);
+                }
+            }
+            Marshal.StructureToPtr(mmi, lParam, true);
         }
 
         private void OnAppearanceThemeChanged(object sender, EventArgs e)
@@ -103,12 +137,55 @@ namespace Agent.View.Controls
             }
         }
 
+        private const int WmGetMinMaxInfo = 0x0024;
+        private const int MonitorDefaultToNearest = 0x00000002;
         private const int DwmwaUseImmersiveDarkMode = 20;
         private const int DwmwaWindowCornerPreference = 33;
         private const int DwmwcpRound = 2;
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr handle, int flags);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetMonitorInfo(IntPtr hMonitor, MonitorInfo lpmi);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Win32Point
+        {
+            public int x;
+            public int y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MinMaxInfo
+        {
+            public Win32Point ptReserved;
+            public Win32Point ptMaxSize;
+            public Win32Point ptMaxPosition;
+            public Win32Point ptMinTrackSize;
+            public Win32Point ptMaxTrackSize;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Win32Rect
+        {
+            public int left;
+            public int top;
+            public int right;
+            public int bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private class MonitorInfo
+        {
+            public int cbSize = Marshal.SizeOf(typeof(MonitorInfo));
+            public Win32Rect rcMonitor = new Win32Rect();
+            public Win32Rect rcWork = new Win32Rect();
+            public int dwFlags = 0;
+        }
 
         public string Subtitle
         {

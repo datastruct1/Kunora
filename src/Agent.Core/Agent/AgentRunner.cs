@@ -191,9 +191,19 @@ namespace Agent.Core.Agent
                     cancellationToken.ThrowIfCancellationRequested();
 
                     progress?.Report(AgentEvent.ToolStarted(tc.Name, tc.ArgumentsJson));
+                    var currentApprovalMode = options.ApprovalMode;
+                    lock (session.SyncRoot)
+                    {
+                        if (!string.IsNullOrWhiteSpace(session.ApprovalMode) &&
+                            Enum.TryParse(session.ApprovalMode, true, out ToolApprovalMode sessionMode))
+                        {
+                            currentApprovalMode = sessionMode;
+                        }
+                    }
+
                     if (_tools.TryGet(tc.Name, out var tool)
                         && tool.RiskLevel != ToolRiskLevel.ReadOnly
-                        && options.ApprovalMode != ToolApprovalMode.FullAuto
+                        && currentApprovalMode != ToolApprovalMode.FullAuto
                         && _toolApprovalService != null)
                     {
                         var approvalRequest = ApprovalPreviewBuilder.Build(sessionId, workspacePath, tc, tool.RiskLevel, sessionTitle);

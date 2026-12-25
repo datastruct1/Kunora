@@ -212,7 +212,7 @@
                         </Trigger>
                         <Trigger Property="WindowState" Value="Maximized">
                             <Setter TargetName="WindowFrame" Property="BorderThickness" Value="0"/>
-                            <Setter TargetName="WindowFrame" Property="Padding" Value="7"/>
+                            <Setter TargetName="WindowFrame" Property="Padding" Value="0"/>
                             <Setter TargetName="MaximizeGlyph" Property="Visibility" Value="Collapsed"/>
                             <Setter TargetName="RestoreGlyph" Property="Visibility" Value="Visible"/>
                             <Setter TargetName="PART_MaximizeRestoreButton" Property="ToolTip" Value="还原"/>
