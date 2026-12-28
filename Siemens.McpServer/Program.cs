@@ -66,7 +66,7 @@ namespace Siemens.McpServer
                                 ["serverInfo"] = new JObject
                                 {
                                     ["name"] = "Siemens.McpServer",
-                                    ["version"] = "0.1.0"
+                                    ["version"] = "1.0.3"
                                 }
                             }
                         });
