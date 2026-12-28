@@ -179,6 +179,7 @@ namespace Agent.View
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string[] candidates =
             {
+                Path.Combine(baseDir, "mcp", "Siemens.McpServer.exe"),
                 Path.Combine(baseDir, "Siemens.McpServer.exe"),
                 Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\Siemens.McpServer\bin\Release\Siemens.McpServer.exe")),
                 Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\Siemens.McpServer\bin\Debug\Siemens.McpServer.exe")),

@@ -288,7 +288,7 @@ namespace Agent.View.Services
                 var existingExe = App.FindSiemensMcpServerExe();
                 var targetDir = !string.IsNullOrWhiteSpace(existingExe) && File.Exists(existingExe)
                     ? Path.GetDirectoryName(existingExe)
-                    : AppDomain.CurrentDomain.BaseDirectory;
+                    : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mcp");
 
                 progress?.Report(new UpdateProgress { Percent = 82, Message = "正在停止旧版 MCP 服务..." });
                 var app = App.CurrentApp;
@@ -300,7 +300,7 @@ namespace Agent.View.Services
                 await Task.Delay(350, cancellationToken).ConfigureAwait(false);
 
                 progress?.Report(new UpdateProgress { Percent = 88, Message = "正在热替换 MCP 程序文件..." });
-                CopyDirectoryWithRetry(payloadDir, targetDir);
+                CopyDirectoryWithRetry(payloadDir, targetDir, skipLockedSharedDlls: true);
 
                 progress?.Report(new UpdateProgress { Percent = 94, Message = "正在重新启动并挂载 MCP 工具..." });
                 var toolCount = 0;
@@ -548,7 +548,7 @@ namespace Agent.View.Services
             return string.IsNullOrEmpty(found) ? null : Path.GetDirectoryName(found);
         }
 
-        private static void CopyDirectoryWithRetry(string sourceDir, string targetDir)
+        private static void CopyDirectoryWithRetry(string sourceDir, string targetDir, bool skipLockedSharedDlls = false)
         {
             Directory.CreateDirectory(targetDir);
 
@@ -565,6 +565,12 @@ namespace Agent.View.Services
                 var destDir = Path.GetDirectoryName(dest);
                 if (!string.IsNullOrEmpty(destDir))
                     Directory.CreateDirectory(destDir);
+
+                // 目标文件已存在且内容完全一致时直接跳过，避免覆盖 KAgent 正在占用的公共 DLL（如 Newtonsoft.Json.dll）
+                if (File.Exists(dest) && FilesAreIdentical(file, dest))
+                {
+                    continue;
+                }
 
                 Exception lastErr = null;
                 var copied = false;
@@ -585,8 +591,56 @@ namespace Agent.View.Services
 
                 if (!copied && lastErr != null)
                 {
+                    var fileName = Path.GetFileName(dest) ?? string.Empty;
+                    var isSharedDependencyDll = skipLockedSharedDlls &&
+                                                File.Exists(dest) &&
+                                                fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) &&
+                                                !fileName.StartsWith("Siemens.", StringComparison.OrdinalIgnoreCase);
+                    if (isSharedDependencyDll)
+                    {
+                        Debug.WriteLine($"[Updater] 跳过被主程序占用的公共依赖 DLL：{dest}");
+                        continue;
+                    }
+
                     throw new IOException($"无法写入文件 {dest}：{lastErr.Message}", lastErr);
                 }
+            }
+        }
+
+        private static bool FilesAreIdentical(string pathA, string pathB)
+        {
+            try
+            {
+                var infoA = new FileInfo(pathA);
+                var infoB = new FileInfo(pathB);
+                if (!infoA.Exists || !infoB.Exists || infoA.Length != infoB.Length)
+                    return false;
+
+                const int bufSize = 16384;
+                var bufA = new byte[bufSize];
+                var bufB = new byte[bufSize];
+                using (var fsA = new FileStream(pathA, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var fsB = new FileStream(pathB, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    while (true)
+                    {
+                        var readA = fsA.Read(bufA, 0, bufSize);
+                        var readB = fsB.Read(bufB, 0, bufSize);
+                        if (readA != readB)
+                            return false;
+                        if (readA == 0)
+                            return true;
+                        for (var i = 0; i < readA; i++)
+                        {
+                            if (bufA[i] != bufB[i])
+                                return false;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                return false;
             }
         }
 
