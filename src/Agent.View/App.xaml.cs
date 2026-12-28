@@ -22,7 +22,17 @@ namespace Agent.View
     public partial class App : Application
     {
         public static IServiceProvider Services { get; private set; }
+        public static App CurrentApp => Current as App;
+
         private readonly List<McpStdioClient> _mcpClients = new List<McpStdioClient>();
+        private readonly List<string> _registeredMcpToolNames = new List<string>();
+        private ToolRegistry _toolRegistry;
+
+        public string CurrentMcpExePath { get; private set; } = string.Empty;
+        public int RegisteredMcpToolCount { get; private set; }
+        public string McpStatusMessage { get; private set; } = "未检测到 Siemens.McpServer.exe";
+
+        public event EventHandler McpStateChanged;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -63,6 +73,7 @@ namespace Agent.View
             });
             services.AddSingleton<AgentRunner>();
             services.AddSingleton<AiSettingStore>();
+            services.AddSingleton<AppUpdateService>();
 
             Services = services.BuildServiceProvider();
             base.OnStartup(e);
@@ -70,17 +81,58 @@ namespace Agent.View
             MainWindow = Services.GetRequiredService<MainView>();
             MainWindow.Show();
 
-            var registryRef = Services.GetRequiredService<ToolRegistry>();
-            StartSiemensMcpInBackground(registryRef);
+            _toolRegistry = Services.GetRequiredService<ToolRegistry>();
+            var _ = ReloadSiemensMcpAsync();
         }
 
-        private void StartSiemensMcpInBackground(ToolRegistry registry)
+        public void StopSiemensMcp()
         {
-            var serverExe = FindSiemensMcpServerExe();
-            if (string.IsNullOrEmpty(serverExe))
-                return;
+            List<McpStdioClient> clientsToStop;
+            List<string> toolsToRemove;
+            lock (_mcpClients)
+            {
+                clientsToStop = new List<McpStdioClient>(_mcpClients);
+                _mcpClients.Clear();
+                toolsToRemove = new List<string>(_registeredMcpToolNames);
+                _registeredMcpToolNames.Clear();
+            }
 
-            var _ = Task.Run(async () =>
+            if (_toolRegistry != null)
+            {
+                foreach (var toolName in toolsToRemove)
+                {
+                    _toolRegistry.Unregister(toolName);
+                }
+            }
+
+            foreach (var client in clientsToStop)
+            {
+                try { client.Dispose(); } catch { }
+            }
+
+            RegisteredMcpToolCount = 0;
+            McpStatusMessage = "已停止";
+            McpStateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public async Task<int> ReloadSiemensMcpAsync()
+        {
+            StopSiemensMcp();
+
+            var registry = _toolRegistry;
+            if (registry == null)
+                return 0;
+
+            var serverExe = FindSiemensMcpServerExe();
+            CurrentMcpExePath = serverExe ?? string.Empty;
+            if (string.IsNullOrEmpty(serverExe))
+            {
+                McpStatusMessage = "未检测到 Siemens.McpServer.exe（可在设置 → 关于中一键在线安装）";
+                McpStateChanged?.Invoke(this, EventArgs.Empty);
+                return 0;
+            }
+
+            return await Task.Run(async () =>
             {
                 try
                 {
@@ -91,30 +143,46 @@ namespace Agent.View
                     });
                     await client.StartAsync().ConfigureAwait(false);
                     var tools = await client.ListToolsAsync().ConfigureAwait(false);
+
+                    var addedNames = new List<string>();
                     foreach (var tool in tools)
                     {
                         registry.Register(new McpToolAdapter(client, tool));
+                        addedNames.Add(tool.Name);
                     }
+
                     lock (_mcpClients)
                     {
                         _mcpClients.Add(client);
+                        _registeredMcpToolNames.AddRange(addedNames);
                     }
-                    Debug.WriteLine($"[MCP] 已挂载 siemens-tia，共注册 {tools.Count} 个工具。");
+
+                    RegisteredMcpToolCount = addedNames.Count;
+                    McpStatusMessage = $"已挂载 siemens-tia（{addedNames.Count} 个工具）";
+                    Debug.WriteLine($"[MCP] 已挂载 siemens-tia，共注册 {addedNames.Count} 个工具。");
+                    McpStateChanged?.Invoke(this, EventArgs.Empty);
+                    return addedNames.Count;
                 }
                 catch (Exception ex)
                 {
+                    RegisteredMcpToolCount = 0;
+                    McpStatusMessage = "启动失败：" + ex.Message;
                     Debug.WriteLine("[MCP] 启动 siemens-tia 失败：" + ex.Message);
+                    McpStateChanged?.Invoke(this, EventArgs.Empty);
+                    return 0;
                 }
-            });
+            }).ConfigureAwait(false);
         }
 
-        private static string FindSiemensMcpServerExe()
+        public static string FindSiemensMcpServerExe()
         {
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string[] candidates =
             {
                 Path.Combine(baseDir, "Siemens.McpServer.exe"),
+                Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\Siemens.McpServer\bin\Release\Siemens.McpServer.exe")),
                 Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\Siemens.McpServer\bin\Debug\Siemens.McpServer.exe")),
+                Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\Siemens.McpServer\bin\Release\Siemens.McpServer.exe")),
                 Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\Siemens.McpServer\bin\Debug\Siemens.McpServer.exe"))
             };
 
@@ -130,14 +198,7 @@ namespace Agent.View
         {
             try
             {
-                lock (_mcpClients)
-                {
-                    foreach (var client in _mcpClients)
-                    {
-                        try { client.Dispose(); } catch { }
-                    }
-                    _mcpClients.Clear();
-                }
+                StopSiemensMcp();
 
                 // 根容器负责释放它创建的 IDisposable 服务。
                 (Services as IDisposable)?.Dispose();

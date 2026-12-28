@@ -8,8 +8,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Input;
 
 namespace Agent.View.ViewModels
@@ -110,14 +112,18 @@ namespace Agent.View.ViewModels
     {
         private readonly ILlmClient _llm;
         private readonly AiSettingStore _store;
+        private readonly AppUpdateService _updateService;
         private bool _isGetting;
         private bool _isSwitchingProvider;
         private ToolApprovalMode _approvalMode = ToolApprovalMode.AskEveryTime;
+        private UpdateCheckResult _lastUpdateCheck;
+        private bool _silentCheckTriggered;
 
-        public SettingViewModel(ILlmClient llm, AiSettingStore store)
+        public SettingViewModel(ILlmClient llm, AiSettingStore store, AppUpdateService updateService)
         {
             _llm = llm ?? throw new ArgumentNullException(nameof(llm));
             _store = store ?? throw new ArgumentNullException(nameof(store));
+            _updateService = updateService ?? throw new ArgumentNullException(nameof(updateService));
 
             GetModelsCommand = new RelayCommand(async () => await GetModelsAsync(), () => !_isGetting);
             SaveCommand = new RelayCommand(Save);
@@ -125,13 +131,23 @@ namespace Agent.View.ViewModels
             BackCommand = new RelayCommand(() => BackRequested?.Invoke(this, EventArgs.Empty));
             AddProviderCommand = new RelayCommand(AddProvider);
             RemoveProviderCommand = new RelayCommand(RemoveProvider, () => SelectedProvider != null && Providers.Count > 1);
+            CheckUpdateCommand = new RelayCommand(async () => await CheckForUpdatesAsync(silent: false), () => !IsCheckingUpdate && !IsUpdating);
+            HotUpdateMcpCommand = new RelayCommand(async () => await HotUpdateMcpAsync(), () => CanHotUpdateMcp);
+            UpdateKAgentCommand = new RelayCommand(async () => await UpdateKAgentAsync(), () => CanUpdateKAgent);
+            ReloadMcpCommand = new RelayCommand(async () => await ReloadMcpAsync(), () => !IsUpdating);
+            OpenReleasesPageCommand = new RelayCommand(OpenReleasesPage);
 
             AvaliableModels = new ObservableCollection<string>();
             ModelOptions = new ObservableCollection<ModelOptionViewModel>();
             SelectedModels = new ObservableCollection<string>();
             Providers = new ObservableCollection<ProviderProfileViewModel>();
             AppearanceTheme.ThemeChanged += (s, e) => NotifyAppearanceChanged();
+            if (App.CurrentApp != null)
+            {
+                App.CurrentApp.McpStateChanged += OnAppMcpStateChanged;
+            }
             RefreshFromStore();
+            RefreshVersionInfo();
         }
 
         public event EventHandler BackRequested;
@@ -221,8 +237,11 @@ namespace Agent.View.ViewModels
             _approvalMode = Enum.TryParse(setting.ApprovalMode, true, out parsedMode)
                 ? parsedMode
                 : ToolApprovalMode.AskEveryTime;
+            _updateMirrorUrl = setting.UpdateMirrorUrl ?? string.Empty;
+            OnPropertyChanged(nameof(UpdateMirrorUrl));
             NotifyApprovalModeChanged();
             NotifyAppearanceChanged();
+            RefreshVersionInfo();
         }
 
         #region appearance
@@ -352,6 +371,365 @@ namespace Agent.View.ViewModels
             OnPropertyChanged(nameof(IsAskApprovalMode));
             OnPropertyChanged(nameof(IsFullAutoApprovalMode));
             OnPropertyChanged(nameof(CurrentApprovalModeSummary));
+        }
+        #endregion
+
+        #region app update
+        private string _updateMirrorUrl = string.Empty;
+        public string UpdateMirrorUrl
+        {
+            get => _updateMirrorUrl;
+            set => SetProperty(ref _updateMirrorUrl, value ?? string.Empty, nameof(UpdateMirrorUrl));
+        }
+
+        private bool _isCheckingUpdate;
+        public bool IsCheckingUpdate
+        {
+            get => _isCheckingUpdate;
+            private set
+            {
+                if (SetProperty(ref _isCheckingUpdate, value, nameof(IsCheckingUpdate)))
+                {
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        private bool _isUpdating;
+        public bool IsUpdating
+        {
+            get => _isUpdating;
+            private set
+            {
+                if (SetProperty(ref _isUpdating, value, nameof(IsUpdating)))
+                {
+                    OnPropertyChanged(nameof(CanUpdateKAgent));
+                    OnPropertyChanged(nameof(CanHotUpdateMcp));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        private double _updateProgressPercent;
+        public double UpdateProgressPercent
+        {
+            get => _updateProgressPercent;
+            private set => SetProperty(ref _updateProgressPercent, value, nameof(UpdateProgressPercent));
+        }
+
+        private string _updateStatusMessage = "点击「检查更新」获取 GitHub 最新版本。";
+        public string UpdateStatusMessage
+        {
+            get => _updateStatusMessage;
+            private set => SetProperty(ref _updateStatusMessage, value ?? string.Empty, nameof(UpdateStatusMessage));
+        }
+
+        private string _latestVersionText = "尚未检查";
+        public string LatestVersionText
+        {
+            get => _latestVersionText;
+            private set => SetProperty(ref _latestVersionText, value ?? string.Empty, nameof(LatestVersionText));
+        }
+
+        private string _updateReleaseNotes = string.Empty;
+        public string UpdateReleaseNotes
+        {
+            get => _updateReleaseNotes;
+            private set
+            {
+                if (SetProperty(ref _updateReleaseNotes, value ?? string.Empty, nameof(UpdateReleaseNotes)))
+                {
+                    OnPropertyChanged(nameof(HasReleaseNotes));
+                }
+            }
+        }
+
+        public bool HasReleaseNotes => !string.IsNullOrWhiteSpace(UpdateReleaseNotes);
+
+        public string CurrentKAgentVersionText => _updateService.GetCurrentKAgentVersionText();
+        public string CurrentMcpVersionText => _updateService.GetCurrentMcpVersionText();
+        public string McpRuntimeStatusText => App.CurrentApp?.McpStatusMessage ?? "未运行";
+
+        public bool HasAvailableUpdate => _lastUpdateCheck != null && _lastUpdateCheck.HasAnyUpdate;
+
+        public string UpdateBadgeText =>
+            HasAvailableUpdate && !string.IsNullOrWhiteSpace(_lastUpdateCheck.LatestTag)
+                ? "更新 " + _lastUpdateCheck.LatestTag
+                : string.Empty;
+
+        public bool CanUpdateKAgent =>
+            !IsUpdating &&
+            _lastUpdateCheck != null &&
+            _lastUpdateCheck.HasKAgentUpdate;
+
+        public bool CanHotUpdateMcp =>
+            !IsUpdating &&
+            _lastUpdateCheck != null &&
+            _lastUpdateCheck.Success &&
+            !string.IsNullOrWhiteSpace(_lastUpdateCheck.McpDownloadUrl);
+
+        public string McpUpdateButtonText
+        {
+            get
+            {
+                if (_lastUpdateCheck == null || _lastUpdateCheck.IsMcpInstalled)
+                    return "热更新 MCP（免重启）";
+                return "在线安装 MCP（免重启）";
+            }
+        }
+
+        public string KAgentUpdateButtonText
+        {
+            get
+            {
+                if (_lastUpdateCheck != null && _lastUpdateCheck.HasKAgentUpdate)
+                {
+                    return _lastUpdateCheck.IsMcpInstalled && _lastUpdateCheck.HasMcpUpdate
+                        ? $"更新 KAgent + MCP ({_lastUpdateCheck.LatestTag}) 并重启"
+                        : $"更新 KAgent ({_lastUpdateCheck.LatestTag}) 并重启";
+                }
+                return "更新 KAgent 并重启";
+            }
+        }
+
+        public ICommand CheckUpdateCommand { get; }
+        public ICommand HotUpdateMcpCommand { get; }
+        public ICommand UpdateKAgentCommand { get; }
+        public ICommand ReloadMcpCommand { get; }
+        public ICommand OpenReleasesPageCommand { get; }
+
+        public void TriggerSilentUpdateCheck()
+        {
+            if (_silentCheckTriggered)
+                return;
+            _silentCheckTriggered = true;
+
+            var _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(3000).ConfigureAwait(false);
+                    var dispatcher = Application.Current?.Dispatcher;
+                    if (dispatcher != null)
+                    {
+                        await dispatcher.InvokeAsync(() => CheckForUpdatesAsync(silent: true));
+                    }
+                }
+                catch
+                {
+                    // 静默检查忽略异常
+                }
+            });
+        }
+
+        private void OnAppMcpStateChanged(object sender, EventArgs e)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null)
+                return;
+
+            dispatcher.BeginInvoke(new Action(RefreshVersionInfo));
+        }
+
+        private void RefreshVersionInfo()
+        {
+            OnPropertyChanged(nameof(CurrentKAgentVersionText));
+            OnPropertyChanged(nameof(CurrentMcpVersionText));
+            OnPropertyChanged(nameof(McpRuntimeStatusText));
+
+            if (_lastUpdateCheck != null && _lastUpdateCheck.Success)
+            {
+                _lastUpdateCheck.CurrentKAgentVersion = _updateService.GetCurrentKAgentVersion();
+                _lastUpdateCheck.CurrentMcpVersion = _updateService.GetCurrentMcpVersion();
+            }
+
+            NotifyUpdateStateChanged();
+        }
+
+        private void NotifyUpdateStateChanged()
+        {
+            OnPropertyChanged(nameof(HasAvailableUpdate));
+            OnPropertyChanged(nameof(UpdateBadgeText));
+            OnPropertyChanged(nameof(CanUpdateKAgent));
+            OnPropertyChanged(nameof(CanHotUpdateMcp));
+            OnPropertyChanged(nameof(McpUpdateButtonText));
+            OnPropertyChanged(nameof(KAgentUpdateButtonText));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void PersistUpdateMirrorUrl()
+        {
+            var trimmed = (_updateMirrorUrl ?? string.Empty).Trim();
+            var latest = _store.Load();
+            if (!string.Equals(latest.UpdateMirrorUrl ?? string.Empty, trimmed, StringComparison.Ordinal))
+            {
+                latest.UpdateMirrorUrl = trimmed;
+                _store.Save(latest);
+            }
+        }
+
+        private async Task CheckForUpdatesAsync(bool silent)
+        {
+            if (IsCheckingUpdate || IsUpdating)
+                return;
+
+            if (!silent)
+            {
+                PersistUpdateMirrorUrl();
+                UpdateStatusMessage = "正在连接 GitHub 检查最新版本...";
+            }
+
+            IsCheckingUpdate = true;
+            try
+            {
+                var result = await _updateService.CheckForUpdatesAsync();
+                _lastUpdateCheck = result;
+
+                if (!result.Success)
+                {
+                    if (!silent)
+                    {
+                        UpdateStatusMessage = result.ErrorMessage;
+                    }
+                    return;
+                }
+
+                var dateSuffix = result.PublishedAt.HasValue
+                    ? $" ({result.PublishedAt.Value:yyyy-MM-dd HH:mm})"
+                    : string.Empty;
+                LatestVersionText = result.LatestTag + dateSuffix;
+                UpdateReleaseNotes = result.ReleaseNotes;
+
+                if (result.HasKAgentUpdate && result.IsMcpInstalled && result.HasMcpUpdate)
+                {
+                    UpdateStatusMessage = $"发现新版本 {result.LatestTag}（KAgent 与 Siemens.McpServer 均可更新）。";
+                }
+                else if (result.HasKAgentUpdate)
+                {
+                    UpdateStatusMessage = $"发现 KAgent 新版本 {result.LatestTag}，点击下方按钮一键更新并重启。";
+                }
+                else if (result.IsMcpInstalled && result.HasMcpUpdate)
+                {
+                    UpdateStatusMessage = $"发现 Siemens.McpServer 新版本 {result.LatestTag}，支持免重启热更新！";
+                }
+                else if (!result.IsMcpInstalled && !string.IsNullOrWhiteSpace(result.McpDownloadUrl))
+                {
+                    UpdateStatusMessage = $"KAgent 已是最新版本（{result.LatestTag}）；如需接入西门子 TIA，可一键在线安装 MCP。";
+                }
+                else
+                {
+                    UpdateStatusMessage = $"当前已是最新版本（{result.LatestTag}）。";
+                }
+            }
+            finally
+            {
+                IsCheckingUpdate = false;
+                RefreshVersionInfo();
+            }
+        }
+
+        private async Task HotUpdateMcpAsync()
+        {
+            if (_lastUpdateCheck == null || IsUpdating)
+                return;
+
+            PersistUpdateMirrorUrl();
+            IsUpdating = true;
+            UpdateProgressPercent = 0;
+            try
+            {
+                var progress = new Progress<UpdateProgress>(p =>
+                {
+                    UpdateProgressPercent = p.Percent;
+                    UpdateStatusMessage = p.Message;
+                });
+
+                var outcome = await _updateService.HotUpdateMcpAsync(
+                    _lastUpdateCheck,
+                    UpdateMirrorUrl,
+                    progress);
+
+                UpdateStatusMessage = outcome.Message;
+                RefreshVersionInfo();
+            }
+            finally
+            {
+                IsUpdating = false;
+            }
+        }
+
+        private async Task UpdateKAgentAsync()
+        {
+            if (_lastUpdateCheck == null || !_lastUpdateCheck.HasKAgentUpdate || IsUpdating)
+                return;
+
+            PersistUpdateMirrorUrl();
+            IsUpdating = true;
+            UpdateProgressPercent = 0;
+            try
+            {
+                var progress = new Progress<UpdateProgress>(p =>
+                {
+                    UpdateProgressPercent = p.Percent;
+                    UpdateStatusMessage = p.Message;
+                });
+
+                var alsoUpdateMcp = _lastUpdateCheck.IsMcpInstalled && _lastUpdateCheck.HasMcpUpdate;
+                var outcome = await _updateService.ApplyKAgentUpdateAndRestartAsync(
+                    _lastUpdateCheck,
+                    alsoUpdateMcp,
+                    UpdateMirrorUrl,
+                    progress);
+
+                UpdateStatusMessage = outcome.Item2;
+                if (!outcome.Item1)
+                {
+                    IsUpdating = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                UpdateStatusMessage = "更新失败：" + ex.Message;
+                IsUpdating = false;
+            }
+        }
+
+        private async Task ReloadMcpAsync()
+        {
+            if (IsUpdating || App.CurrentApp == null)
+                return;
+
+            IsUpdating = true;
+            UpdateProgressPercent = 30;
+            UpdateStatusMessage = "正在重新加载 Siemens.McpServer...";
+            try
+            {
+                var count = await App.CurrentApp.ReloadSiemensMcpAsync();
+                UpdateProgressPercent = 100;
+                UpdateStatusMessage = count > 0
+                    ? $"Siemens.McpServer 已热重载，当前已挂载 {count} 个工具。"
+                    : (App.CurrentApp.McpStatusMessage ?? "未检测到 Siemens.McpServer.exe。");
+                RefreshVersionInfo();
+            }
+            finally
+            {
+                IsUpdating = false;
+            }
+        }
+
+        private void OpenReleasesPage()
+        {
+            var url = !string.IsNullOrWhiteSpace(_lastUpdateCheck?.ReleaseUrl)
+                ? _lastUpdateCheck.ReleaseUrl
+                : AppUpdateService.ReleasesPageUrl;
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                UpdateStatusMessage = "无法打开浏览器：" + ex.Message;
+            }
         }
         #endregion
 
@@ -618,6 +996,7 @@ namespace Agent.View.ViewModels
                 ReasoningEffort = active.ReasoningEffort ?? string.Empty,
                 TimeOutSeconds = 120,
                 ApprovalMode = _approvalMode.ToString(),
+                UpdateMirrorUrl = (_updateMirrorUrl ?? string.Empty).Trim(),
                 ActiveProviderId = active.Id ?? string.Empty,
                 Providers = Providers.Select(p => new AiProviderProfileSetting
                 {

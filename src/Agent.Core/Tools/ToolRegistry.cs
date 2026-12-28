@@ -23,7 +23,21 @@ namespace Agent.Core.Tools
             if (string.IsNullOrWhiteSpace(tool.Name))
                 throw new ArgumentException("工具名称不能为空。", nameof(tool));
 
-            _tools[tool.Name] = tool;
+            lock (_tools)
+            {
+                _tools[tool.Name] = tool;
+            }
+        }
+
+        public bool Unregister(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return false;
+
+            lock (_tools)
+            {
+                return _tools.Remove(name);
+            }
         }
 
         public bool TryGet(string name, out IAgentTool tool)
@@ -33,7 +47,10 @@ namespace Agent.Core.Tools
                 tool = null;
                 return false;
             }
-            return _tools.TryGetValue(name, out tool);
+            lock (_tools)
+            {
+                return _tools.TryGetValue(name, out tool);
+            }
         }
 
         /// <summary>
@@ -41,14 +58,17 @@ namespace Agent.Core.Tools
         /// </summary>
         public IReadOnlyList<ToolDefinition> GetDefinitions()
         {
-            return _tools.Values
-                .Select(t => new ToolDefinition
-                {
-                    Name = t.Name,
-                    Description = t.Description,
-                    ParametersSchema = t.ParametersSchema
-                })
-                .ToList();
+            lock (_tools)
+            {
+                return _tools.Values
+                    .Select(t => new ToolDefinition
+                    {
+                        Name = t.Name,
+                        Description = t.Description,
+                        ParametersSchema = t.ParametersSchema
+                    })
+                    .ToList();
+            }
         }
 
         /// <summary>

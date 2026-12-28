@@ -268,7 +268,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock
-                                    Text="版本与工作台信息"
+                                    Text="版本信息与软件热更新"
                                     Style="{StaticResource NavSubtitleStyle}"/>
                             </StackPanel>
                         </ListBoxItem>
@@ -1273,7 +1273,7 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- 分组 3：关于（占位） -->
+                <!-- 分组 3：关于与软件热更新 -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ScrollViewer.Style>
                         <Style TargetType="ScrollViewer">
@@ -1285,9 +1285,9 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <StackPanel Margin="22,18,22,20" MaxWidth="660" HorizontalAlignment="Stretch">
+                    <StackPanel Margin="22,18,22,24" MaxWidth="680" HorizontalAlignment="Stretch">
                         <TextBlock
-                            Text="关于 KAgent"
+                            Text="关于 KAgent 与软件更新"
                             FontSize="{DynamicResource FontSizeTitle}"
                             FontWeight="SemiBold"
                             Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -1298,18 +1298,252 @@
                             Foreground="{DynamicResource AccentTextBrush}"
                             Margin="0,4,0,16"/>
                         <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,18"/>
+
+                        <!-- 版本与运行状态卡片 -->
+                        <Border
+                            Background="{DynamicResource SurfacePrimaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource RadiusSm}"
+                            Padding="16,14"
+                            Margin="0,0,0,14">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock
+                                            Text="组件版本与状态"
+                                            FontSize="{DynamicResource FontSizeSmall}"
+                                            FontWeight="SemiBold"
+                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock
+                                            Text="直接从 GitHub Releases 检查更新，支持 Siemens MCP 免重启热替换与 KAgent 一键更新重启。"
+                                            FontSize="{DynamicResource FontSizeCaption}"
+                                            Foreground="{DynamicResource TextMutedBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+                                        <Button
+                                            Style="{StaticResource PrimaryButton}"
+                                            Command="{Binding CheckUpdateCommand}"
+                                            Content="检查更新"
+                                            Padding="12,5"
+                                            Margin="0,0,6,0"/>
+                                        <Button
+                                            Style="{StaticResource GhostButton}"
+                                            Command="{Binding ReloadMcpCommand}"
+                                            Content="重载 MCP"
+                                            ToolTip="重新启动本地 Siemens.McpServer.exe 并刷新工具列表"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <UniformGrid Columns="3" Margin="0,0,-8,12">
+                                    <Border
+                                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{DynamicResource RadiusSm}"
+                                        Padding="10,8"
+                                        Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock
+                                                Text="KAgent 当前版本"
+                                                FontSize="{DynamicResource FontSizeCaption}"
+                                                Foreground="{DynamicResource TextMutedBrush}"/>
+                                            <TextBlock
+                                                Text="{Binding CurrentKAgentVersionText}"
+                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                FontSize="{DynamicResource FontSizeSubtitle}"
+                                                FontWeight="SemiBold"
+                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border
+                                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{DynamicResource RadiusSm}"
+                                        Padding="10,8"
+                                        Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock
+                                                Text="Siemens MCP 版本"
+                                                FontSize="{DynamicResource FontSizeCaption}"
+                                                Foreground="{DynamicResource TextMutedBrush}"/>
+                                            <TextBlock
+                                                Text="{Binding CurrentMcpVersionText}"
+                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                FontSize="{DynamicResource FontSizeSubtitle}"
+                                                FontWeight="SemiBold"
+                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border
+                                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{DynamicResource RadiusSm}"
+                                        Padding="10,8"
+                                        Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock
+                                                Text="GitHub 最新版本"
+                                                FontSize="{DynamicResource FontSizeCaption}"
+                                                Foreground="{DynamicResource TextMutedBrush}"/>
+                                            <TextBlock
+                                                Text="{Binding LatestVersionText}"
+                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                FontSize="{DynamicResource FontSizeSmall}"
+                                                FontWeight="SemiBold"
+                                                Foreground="{DynamicResource AccentTextBrush}"
+                                                TextTrimming="CharacterEllipsis"
+                                                ToolTip="{Binding LatestVersionText}"
+                                                Margin="0,5,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+
+                                <TextBlock
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource TextSecondaryBrush}"
+                                    TextWrapping="Wrap">
+                                    <Run Text="MCP 运行状态："/>
+                                    <Run Text="{Binding McpRuntimeStatusText, Mode=OneWay}" FontWeight="SemiBold"/>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 更新操作与进度卡片 -->
+                        <Border
+                            Background="{DynamicResource SurfacePrimaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource RadiusSm}"
+                            Padding="16,14"
+                            Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock
+                                    Text="{Binding UpdateStatusMessage}"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    TextWrapping="Wrap"
+                                    Margin="0,0,0,10"/>
+
+                                <!-- 下载/安装进度条（仅更新进行中显示） -->
+                                <ProgressBar
+                                    Minimum="0"
+                                    Maximum="100"
+                                    Value="{Binding UpdateProgressPercent, Mode=OneWay}"
+                                    Height="6"
+                                    Margin="0,0,0,12">
+                                    <ProgressBar.Style>
+                                        <Style TargetType="ProgressBar">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                            <Setter Property="Background" Value="{DynamicResource SurfaceSecondaryBrush}"/>
+                                            <Setter Property="BorderThickness" Value="0"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsUpdating}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ProgressBar.Style>
+                                </ProgressBar>
+
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                    <Button
+                                        Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding UpdateKAgentCommand}"
+                                        Content="{Binding KAgentUpdateButtonText}"
+                                        Padding="12,6"
+                                        Margin="0,0,8,6"/>
+                                    <Button
+                                        Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding HotUpdateMcpCommand}"
+                                        Content="{Binding McpUpdateButtonText}"
+                                        Padding="12,6"
+                                        Margin="0,0,8,6"/>
+                                    <Button
+                                        Style="{StaticResource GhostButton}"
+                                        Command="{Binding OpenReleasesPageCommand}"
+                                        Content="打开发布页"
+                                        Margin="0,0,0,6"/>
+                                </WrapPanel>
+
+                                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,12"/>
+
+                                <TextBlock
+                                    Text="下载加速镜像前缀（可选，国内访问 GitHub 较慢时填写，留空直连）"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    Margin="0,0,0,6"/>
+                                <TextBox
+                                    Text="{Binding UpdateMirrorUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    controls:TextBoxHelper.Placeholder="例如 https://gh-proxy.com/（留空则直接从 GitHub 下载）"
+                                    Padding="10,7"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 更新日志 -->
                         <Border
                             Background="{DynamicResource SurfaceSecondaryBrush}"
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1"
                             CornerRadius="{DynamicResource RadiusSm}"
-                            Padding="16,14">
+                            Padding="16,12"
+                            Margin="0,0,0,14">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasReleaseNotes}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="最新版本更新说明"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Margin="0,0,0,8"/>
+                                <TextBox
+                                    Text="{Binding UpdateReleaseNotes, Mode=OneWay}"
+                                    IsReadOnly="True"
+                                    BorderThickness="0"
+                                    Background="Transparent"
+                                    Foreground="{DynamicResource TextSecondaryBrush}"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    TextWrapping="Wrap"
+                                    AcceptsReturn="True"
+                                    MaxHeight="220"
+                                    VerticalScrollBarVisibility="Auto"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border
+                            Background="{DynamicResource SurfaceSecondaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource RadiusSm}"
+                            Padding="14,10">
                             <TextBlock
-                                Text="面向西门子工业自动化工程场景的桌面智能体工作台。更多版本与诊断信息预留在此。"
-                                FontSize="{DynamicResource FontSizeSmall}"
+                                Text="提示：用户配置与对话记录保存在 %LocalAppData%\PortalAgent，热更新仅替换程序目录文件，不会丢失 API Key 与历史对话。"
+                                FontSize="{DynamicResource FontSizeCaption}"
                                 Foreground="{DynamicResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"
-                                LineHeight="22"/>
+                                LineHeight="19"/>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>

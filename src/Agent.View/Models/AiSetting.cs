@@ -38,6 +38,9 @@ namespace Agent.View.Models
         /// <summary>工具审批策略：AskEveryTime（本次授权）或 FullAuto（完全授权）。</summary>
         public string ApprovalMode { get; set; } = nameof(ToolApprovalMode.AskEveryTime);
 
+        /// <summary>可选：GitHub 更新包下载加速镜像前缀（留空直连 GitHub，例如 https://gh-proxy.com/）。</summary>
+        public string UpdateMirrorUrl { get; set; } = string.Empty;
+
         public LlmOptions ToLlmOptions()
         {
             ToolApprovalMode parsedMode;

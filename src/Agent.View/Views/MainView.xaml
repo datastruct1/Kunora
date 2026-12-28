@@ -75,6 +75,50 @@
                     </Style>
                 </StackPanel.Style>
 
+                <!-- 发现新版本时的轻量提示徽章 -->
+                <Button
+                    Command="{Binding OpenUpdateSettingsCommand}"
+                    Margin="0,0,6,0"
+                    Padding="8,3"
+                    Height="24"
+                    MinHeight="24"
+                    Cursor="Hand"
+                    ToolTip="点击查看新版本并一键热更新">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                            <Setter Property="BorderThickness" Value="1"/>
+                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasAvailableUpdate}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path
+                            Data="M 6,10.5 L 6,2.5 M 3,5.5 L 6,2.5 L 9,5.5"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.35"
+                            StrokeStartLineCap="Round"
+                            StrokeEndLineCap="Round"
+                            StrokeLineJoin="Round"
+                            Stretch="Uniform"
+                            Width="10"
+                            Height="10"
+                            Margin="0,0,4,0"
+                            VerticalAlignment="Center"/>
+                        <TextBlock
+                            Text="{Binding UpdateBadgeText}"
+                            FontSize="{DynamicResource FontSizeCaption}"
+                            FontWeight="SemiBold"
+                            VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
                 <!-- 右侧对话历史栏开关 -->
                 <Button
                     Command="{Binding ToggleHistorySidebarCommand}"

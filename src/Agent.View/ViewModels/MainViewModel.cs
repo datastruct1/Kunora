@@ -259,6 +259,15 @@ namespace Agent.View.ViewModels
             _llmClient = llmClient;
             SettingViewModel = settingViewModel ?? throw new ArgumentNullException(nameof(settingViewModel));
             SettingViewModel.BackRequested += (s, e) => CloseSetting();
+            SettingViewModel.PropertyChanged += (s, e) =>
+            {
+                if (e.PropertyName == nameof(SettingViewModel.HasAvailableUpdate) ||
+                    e.PropertyName == nameof(SettingViewModel.UpdateBadgeText))
+                {
+                    OnPropertyChanged(nameof(HasAvailableUpdate));
+                    OnPropertyChanged(nameof(UpdateBadgeText));
+                }
+            };
 
             QuickModels = new ObservableCollection<string>();
             SettingViewModel.AvaliableModels.CollectionChanged += (s, e) => RefreshQuickModels();
@@ -291,6 +300,7 @@ namespace Agent.View.ViewModels
             StopCommand = new RelayCommand(
                 StopSending, () => IsSending);
             OpenSettingCommand = new RelayCommand(OpenSetting);
+            OpenUpdateSettingsCommand = new RelayCommand(OpenUpdateSettings);
             CloseSettingCommand = new RelayCommand(CloseSetting, () => IsSettingsOpen);
             ClearMessagesCommand = new RelayCommand(StartNewSession);
             DeleteSessionCommand = new RelayCommand(
@@ -320,6 +330,7 @@ namespace Agent.View.ViewModels
             ToggleContextPopupCommand = new RelayCommand(ToggleContextPopup);
 
             LoadInitialSession();
+            SettingViewModel.TriggerSilentUpdateCheck();
         }
 
         public event Action<string, IReadOnlyList<ChatItemViewModel>> SessionRendered;
@@ -646,6 +657,9 @@ namespace Agent.View.ViewModels
 
         public string ActiveSessionStatusText => IsSending ? CurrentActivityText : "就绪";
 
+        public bool HasAvailableUpdate => SettingViewModel.HasAvailableUpdate;
+        public string UpdateBadgeText => SettingViewModel.UpdateBadgeText;
+
         private bool _isSettingsOpen;
         public bool IsSettingsOpen
         {
@@ -695,6 +709,7 @@ namespace Agent.View.ViewModels
         public ICommand SendMessageCommand { get; }
         public ICommand StopCommand { get; }
         public ICommand OpenSettingCommand { get; }
+        public ICommand OpenUpdateSettingsCommand { get; }
         public ICommand CloseSettingCommand { get; }
         public ICommand ClearMessagesCommand { get; }
         public ICommand DeleteSessionCommand { get; }
@@ -1316,6 +1331,13 @@ namespace Agent.View.ViewModels
         private void OpenSetting()
         {
             SettingViewModel.RefreshFromStore();
+            IsSettingsOpen = true;
+        }
+
+        private void OpenUpdateSettings()
+        {
+            SettingViewModel.RefreshFromStore();
+            SettingViewModel.SelectedSectionIndex = 3;
             IsSettingsOpen = true;
         }
 

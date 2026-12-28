@@ -5,6 +5,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -198,7 +199,7 @@ namespace Siemens.McpServer
             }
             catch (Exception ex)
             {
-                var root = ex.InnerException ?? ex;
+                var root = UnwrapException(ex);
                 Console.Error.WriteLine($"[TiaService] {name} failed: {root}");
                 return Tuple.Create($"执行 {name} 失败：{root.Message}", true);
             }
@@ -276,8 +277,8 @@ namespace Siemens.McpServer
                 {
                     ["pid"] = (int)proc.Id,
                     ["mode"] = proc.Mode?.ToString() ?? string.Empty,
-                    ["projectPath"] = proc.ProjectPath != null ? proc.ProjectPath.FullName : string.Empty,
-                    ["acquisitionTime"] = proc.AcquisitionTime.ToString("yyyy-MM-dd HH:mm:ss")
+                    ["projectPath"] = proc.ProjectPath != null ? (string)proc.ProjectPath.FullName : string.Empty,
+                    ["acquisitionTime"] = ((DateTime)proc.AcquisitionTime).ToString("yyyy-MM-dd HH:mm:ss")
                 });
             }
 
@@ -375,8 +376,8 @@ namespace Siemens.McpServer
                 return Tuple.Create(err, true);
 
             var devicesArr = new JArray();
-            CollectDevices(_currentProject.Devices, string.Empty, devicesArr);
-            CollectDeviceGroups(_currentProject.DeviceGroups, string.Empty, devicesArr);
+            CollectDevices((IEnumerable)_currentProject.Devices, string.Empty, devicesArr);
+            CollectDeviceGroups((IEnumerable)_currentProject.DeviceGroups, string.Empty, devicesArr);
 
             var res = new JObject
             {
@@ -398,7 +399,7 @@ namespace Siemens.McpServer
                 return Tuple.Create(plcErr, true);
 
             var blocksArr = new JArray();
-            CollectBlocks(plc.BlockGroup, string.Empty, blocksArr);
+            CollectBlocks((object)plc.BlockGroup, string.Empty, blocksArr);
 
             var res = new JObject
             {
@@ -423,7 +424,7 @@ namespace Siemens.McpServer
             if (plc == null)
                 return Tuple.Create(plcErr, true);
 
-            var block = FindBlockByName(plc.BlockGroup, blockName);
+            var block = FindBlockByName((object)plc.BlockGroup, blockName);
             if (block == null)
                 return Tuple.Create($"在 PLC「{resolvedPlcName}」中未找到名为「{blockName}」的程序块。", true);
 
@@ -447,7 +448,11 @@ namespace Siemens.McpServer
 
             var exportOptType = OpennessLoader.GetTypeRequired("Siemens.Engineering.ExportOptions");
             var withDefaults = Enum.Parse(exportOptType, "WithDefaults");
-            block.Export(new FileInfo(outputPath), withDefaults);
+            InvokeMethodRequired(
+                block,
+                "Export",
+                new object[] { new FileInfo(outputPath), withDefaults },
+                new[] { typeof(FileInfo), exportOptType });
 
             var xml = File.ReadAllText(outputPath, Encoding.UTF8);
             const int previewLimit = 6000;
@@ -484,13 +489,19 @@ namespace Siemens.McpServer
 
             var groupPath = ((string)args["group_path"])?.Trim();
             string groupErr;
-            var targetGroup = ResolveBlockGroup((object)plc.BlockGroup, groupPath, out groupErr);
-            if (targetGroup == null)
+            var targetGroupObj = ResolveBlockGroup((object)plc.BlockGroup, groupPath, out groupErr);
+            if (targetGroupObj == null)
                 return Tuple.Create(groupErr, true);
 
+            dynamic targetGroup = targetGroupObj;
             var importOptType = OpennessLoader.GetTypeRequired("Siemens.Engineering.ImportOptions");
             var overrideOpt = Enum.Parse(importOptType, "Override");
-            var imported = targetGroup.Blocks.Import(new FileInfo(xmlPath), overrideOpt);
+            object blocksCollection = targetGroup.Blocks;
+            var imported = InvokeMethodRequired(
+                blocksCollection,
+                "Import",
+                new object[] { new FileInfo(xmlPath), overrideOpt },
+                new[] { typeof(FileInfo), importOptType });
 
             var importedNames = new JArray();
             if (imported is IEnumerable list)
@@ -521,13 +532,18 @@ namespace Siemens.McpServer
             if (plc == null)
                 return Tuple.Create(plcErr, true);
 
-            dynamic compilable = OpennessLoader.GetEngineeringService((object)plc, "Siemens.Engineering.Compiler.ICompilable");
+            var compilableType = OpennessLoader.GetTypeRequired("Siemens.Engineering.Compiler.ICompilable");
+            var compilable = OpennessLoader.GetEngineeringService((object)plc, "Siemens.Engineering.Compiler.ICompilable");
             if (compilable == null)
                 return Tuple.Create($"无法获取 PLC「{resolvedPlcName}」的 ICompilable 编译服务。", true);
 
-            dynamic compileResult = compilable.Compile();
+            var compileMethod = compilableType.GetMethod("Compile", Type.EmptyTypes);
+            if (compileMethod == null)
+                return Tuple.Create("未找到 ICompilable.Compile() 方法。", true);
+
+            dynamic compileResult = compileMethod.Invoke(compilable, null);
             var messagesArr = new JArray();
-            CollectCompilerMessages(compileResult.Messages, messagesArr, 100);
+            CollectCompilerMessages((IEnumerable)compileResult.Messages, messagesArr, 100);
 
             var res = new JObject
             {
@@ -641,9 +657,10 @@ namespace Siemens.McpServer
                     var typeId = string.Empty;
                     try { typeId = (string)item.TypeIdentifier ?? string.Empty; } catch { }
 
-                    var software = TryGetPlcSoftwareFromItem(item);
-                    if (software != null)
+                    var softwareObj = TryGetPlcSoftwareFromItem((object)item);
+                    if (softwareObj != null)
                     {
+                        dynamic software = softwareObj;
                         var swName = (string)software.Name;
                         plcNames.Add(swName);
                         itemsArr.Add(new JObject
@@ -683,9 +700,16 @@ namespace Siemens.McpServer
             {
                 var name = (string)group.Name;
                 var nextPrefix = string.IsNullOrEmpty(prefix) ? name : (prefix + "/" + name);
-                CollectDevices(group.Devices, nextPrefix, output);
-                CollectDeviceGroups(group.Groups, nextPrefix, output);
+                CollectDevices((IEnumerable)group.Devices, nextPrefix, output);
+                CollectDeviceGroups((IEnumerable)group.Groups, nextPrefix, output);
             }
+        }
+
+        private sealed class PlcEntry
+        {
+            public string PlcName { get; set; }
+            public string DeviceName { get; set; }
+            public object Software { get; set; }
         }
 
         private dynamic FindPlcSoftware(string requestedPlcName, out string resolvedName, out string error)
@@ -693,9 +717,9 @@ namespace Siemens.McpServer
             resolvedName = string.Empty;
             error = string.Empty;
 
-            var allPlcs = new List<Tuple<string, string, dynamic>>();
-            CollectPlcSoftwares(_currentProject.Devices, allPlcs);
-            CollectPlcSoftwaresFromGroups(_currentProject.DeviceGroups, allPlcs);
+            var allPlcs = new List<PlcEntry>();
+            CollectPlcSoftwares((IEnumerable)_currentProject.Devices, allPlcs);
+            CollectPlcSoftwaresFromGroups((IEnumerable)_currentProject.DeviceGroups, allPlcs);
 
             if (allPlcs.Count == 0)
             {
@@ -705,26 +729,26 @@ namespace Siemens.McpServer
 
             if (string.IsNullOrWhiteSpace(requestedPlcName))
             {
-                resolvedName = allPlcs[0].Item1;
-                return allPlcs[0].Item3;
+                resolvedName = allPlcs[0].PlcName;
+                return allPlcs[0].Software;
             }
 
             foreach (var entry in allPlcs)
             {
-                if (string.Equals(entry.Item1, requestedPlcName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(entry.Item2, requestedPlcName, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(entry.PlcName, requestedPlcName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(entry.DeviceName, requestedPlcName, StringComparison.OrdinalIgnoreCase))
                 {
-                    resolvedName = entry.Item1;
-                    return entry.Item3;
+                    resolvedName = entry.PlcName;
+                    return entry.Software;
                 }
             }
 
-            var available = string.Join(", ", allPlcs.Select(p => p.Item1));
+            var available = string.Join(", ", allPlcs.Select(p => p.PlcName));
             error = $"未找到名为「{requestedPlcName}」的 PLC。当前可用：{available}";
             return null;
         }
 
-        private void CollectPlcSoftwares(IEnumerable devices, List<Tuple<string, string, dynamic>> list)
+        private void CollectPlcSoftwares(IEnumerable devices, List<PlcEntry> list)
         {
             if (devices == null)
                 return;
@@ -734,29 +758,35 @@ namespace Siemens.McpServer
                 var devName = (string)device.Name;
                 foreach (dynamic item in (IEnumerable)device.DeviceItems)
                 {
-                    var sw = TryGetPlcSoftwareFromItem(item);
-                    if (sw != null)
+                    var swObj = TryGetPlcSoftwareFromItem((object)item);
+                    if (swObj != null)
                     {
+                        dynamic sw = swObj;
                         var swName = (string)sw.Name;
-                        list.Add(Tuple.Create(swName, devName, (dynamic)sw));
+                        list.Add(new PlcEntry
+                        {
+                            PlcName = swName,
+                            DeviceName = devName,
+                            Software = swObj
+                        });
                     }
                 }
             }
         }
 
-        private void CollectPlcSoftwaresFromGroups(IEnumerable groups, List<Tuple<string, string, dynamic>> list)
+        private void CollectPlcSoftwaresFromGroups(IEnumerable groups, List<PlcEntry> list)
         {
             if (groups == null)
                 return;
 
             foreach (dynamic group in groups)
             {
-                CollectPlcSoftwares(group.Devices, list);
-                CollectPlcSoftwaresFromGroups(group.Groups, list);
+                CollectPlcSoftwares((IEnumerable)group.Devices, list);
+                CollectPlcSoftwaresFromGroups((IEnumerable)group.Groups, list);
             }
         }
 
-        private static dynamic TryGetPlcSoftwareFromItem(object deviceItem)
+        private static object TryGetPlcSoftwareFromItem(object deviceItem)
         {
             dynamic container = OpennessLoader.GetEngineeringService(
                 deviceItem,
@@ -775,18 +805,20 @@ namespace Siemens.McpServer
             return null;
         }
 
-        private static void CollectBlocks(dynamic blockGroup, string groupPath, JArray output)
+        private static void CollectBlocks(object blockGroupObj, string groupPath, JArray output)
         {
-            if (blockGroup == null)
+            if (blockGroupObj == null)
                 return;
 
+            dynamic blockGroup = blockGroupObj;
             foreach (dynamic block in (IEnumerable)blockGroup.Blocks)
             {
+                object blockObj = block;
                 var info = new JObject
                 {
                     ["name"] = (string)block.Name,
                     ["group"] = groupPath,
-                    ["type"] = block.GetType().Name
+                    ["type"] = blockObj.GetType().Name
                 };
                 try { info["number"] = (int)block.Number; } catch { }
                 try { info["language"] = block.ProgrammingLanguage?.ToString() ?? string.Empty; } catch { }
@@ -798,46 +830,48 @@ namespace Siemens.McpServer
             {
                 var subName = (string)sub.Name;
                 var nextPath = string.IsNullOrEmpty(groupPath) ? subName : (groupPath + "/" + subName);
-                CollectBlocks(sub, nextPath, output);
+                CollectBlocks((object)sub, nextPath, output);
             }
         }
 
-        private static dynamic FindBlockByName(dynamic blockGroup, string blockName)
+        private static object FindBlockByName(object blockGroupObj, string blockName)
         {
-            if (blockGroup == null)
+            if (blockGroupObj == null)
                 return null;
 
+            dynamic blockGroup = blockGroupObj;
             foreach (dynamic block in (IEnumerable)blockGroup.Blocks)
             {
                 if (string.Equals((string)block.Name, blockName, StringComparison.OrdinalIgnoreCase))
-                    return block;
+                    return (object)block;
             }
 
             foreach (dynamic sub in (IEnumerable)blockGroup.Groups)
             {
-                var found = FindBlockByName(sub, blockName);
+                var found = FindBlockByName((object)sub, blockName);
                 if (found != null)
                     return found;
             }
             return null;
         }
 
-        private static dynamic ResolveBlockGroup(dynamic rootGroup, string groupPath, out string error)
+        private static object ResolveBlockGroup(object rootGroupObj, string groupPath, out string error)
         {
             error = string.Empty;
             if (string.IsNullOrWhiteSpace(groupPath))
-                return rootGroup;
+                return rootGroupObj;
 
-            dynamic current = rootGroup;
+            object currentObj = rootGroupObj;
             var segments = groupPath.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
             foreach (var seg in segments)
             {
-                dynamic matched = null;
+                dynamic current = currentObj;
+                object matched = null;
                 foreach (dynamic sub in (IEnumerable)current.Groups)
                 {
                     if (string.Equals((string)sub.Name, seg, StringComparison.OrdinalIgnoreCase))
                     {
-                        matched = sub;
+                        matched = (object)sub;
                         break;
                     }
                 }
@@ -846,9 +880,9 @@ namespace Siemens.McpServer
                     error = $"未找到程序块分组「{groupPath}」（缺失层级：{seg}）。";
                     return null;
                 }
-                current = matched;
+                currentObj = matched;
             }
-            return current;
+            return currentObj;
         }
 
         private static void CollectCompilerMessages(IEnumerable messages, JArray output, int maxItems)
@@ -865,8 +899,8 @@ namespace Siemens.McpServer
                 var path = string.Empty;
                 var desc = string.Empty;
                 try { state = msg.State?.ToString() ?? string.Empty; } catch { }
-                try { path = (string)msg.Path ?? string.Empty; } catch { }
-                try { desc = (string)msg.Description ?? string.Empty; } catch { }
+                try { path = msg.Path?.ToString() ?? string.Empty; } catch { }
+                try { desc = msg.Description?.ToString() ?? string.Empty; } catch { }
 
                 if (!string.IsNullOrWhiteSpace(desc))
                 {
@@ -880,13 +914,53 @@ namespace Siemens.McpServer
 
                 try
                 {
-                    CollectCompilerMessages(msg.Messages, output, maxItems);
+                    CollectCompilerMessages((IEnumerable)msg.Messages, output, maxItems);
                 }
                 catch
                 {
                     // 部分编译消息节点无子节点
                 }
             }
+        }
+
+        private static object InvokeMethodRequired(object target, string methodName, object[] args, Type[] paramTypes)
+        {
+            if (target == null)
+                throw new InvalidOperationException($"目标对象为空，无法调用 {methodName}。");
+
+            var method = target.GetType().GetMethod(
+                methodName,
+                BindingFlags.Public | BindingFlags.Instance,
+                null,
+                paramTypes,
+                null);
+
+            if (method == null)
+            {
+                throw new MissingMethodException(target.GetType().FullName, methodName);
+            }
+
+            return method.Invoke(target, args);
+        }
+
+        private static Exception UnwrapException(Exception ex)
+        {
+            var cur = ex;
+            while (cur != null)
+            {
+                if (cur is TargetInvocationException tie && tie.InnerException != null)
+                {
+                    cur = tie.InnerException;
+                    continue;
+                }
+                if (cur is AggregateException ae && ae.InnerExceptions.Count == 1 && ae.InnerException != null)
+                {
+                    cur = ae.InnerException;
+                    continue;
+                }
+                break;
+            }
+            return cur ?? ex;
         }
 
         private static string SanitizeFileName(string raw)
