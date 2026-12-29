@@ -96,10 +96,12 @@
     <Compile Include="Controls\PortalWindow.cs" />
     <Compile Include="Controls\TextBoxHelper.cs" />
     <Compile Include="Models\AiSetting.cs" />
+    <Compile Include="Models\McpServerProfile.cs" />
     <Compile Include="Services\AiSettingStore.cs" />
     <Compile Include="Services\AppearanceTheme.cs" />
     <Compile Include="Services\AppUpdateService.cs" />
     <Compile Include="Services\ImageAttachmentHelper.cs" />
+    <Compile Include="Services\McpManagerService.cs" />
     <Compile Include="Services\WpfToolApprovalService.cs" />
     <Compile Include="ViewModelLocator.cs" />
     <Compile Include="ViewModels\ChatItemViewModel.cs" />

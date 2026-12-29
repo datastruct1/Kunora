@@ -41,6 +41,9 @@ namespace Agent.View.Models
         /// <summary>可选：GitHub 更新包下载加速镜像前缀（留空直连 GitHub，例如 https://gh-proxy.com/）。</summary>
         public string UpdateMirrorUrl { get; set; } = string.Empty;
 
+        /// <summary>用户手动禁用的工具名称列表（支持内置工具与 MCP 工具）。</summary>
+        public List<string> DisabledTools { get; set; } = new List<string>();
+
         public LlmOptions ToLlmOptions()
         {
             ToolApprovalMode parsedMode;

@@ -1337,7 +1337,7 @@ namespace Agent.View.ViewModels
         private void OpenUpdateSettings()
         {
             SettingViewModel.RefreshFromStore();
-            SettingViewModel.SelectedSectionIndex = 3;
+            SettingViewModel.SelectedSectionIndex = 5;
             IsSettingsOpen = true;
         }
 

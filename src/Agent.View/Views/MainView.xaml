@@ -930,7 +930,7 @@
                             PreviewDragOver="ComposerTextBox_PreviewDragOver"
                             PreviewDrop="ComposerTextBox_PreviewDrop"
                             PreviewKeyDown="ComposerTextBox_PreviewKeyDown"
-                            controls:TextBoxHelper.Placeholder="输入工程问题、SCL 代码需求，支持 Ctrl+V 粘贴截图或拖入文件/图片…"
+                            controls:TextBoxHelper.Placeholder="输入任务需求、代码问题或指令，支持 Ctrl+V 粘贴截图或拖入文件/图片…"
                             controls:TextBoxHelper.EnterCommand="{Binding SendMessageCommand}"
                             Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 

@@ -13,12 +13,13 @@ namespace Agent.Core.Mcp
     {
         private readonly McpStdioClient _client;
 
-        public McpToolAdapter(McpStdioClient client, McpToolInfo info)
+        public McpToolAdapter(McpStdioClient client, McpToolInfo info, string serverName = "MCP")
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
             if (info == null)
                 throw new ArgumentNullException(nameof(info));
 
+            ServerName = string.IsNullOrWhiteSpace(serverName) ? "MCP" : serverName.Trim();
             Name = info.Name;
             Description = info.Description ?? string.Empty;
             ParametersSchema = info.InputSchema ?? new JObject
@@ -28,6 +29,8 @@ namespace Agent.Core.Mcp
             };
             RiskLevel = GuessRiskLevel(info.Name);
         }
+
+        public string ServerName { get; }
 
         public string Name { get; }
         public string Description { get; }

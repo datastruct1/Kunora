@@ -255,7 +255,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock
-                                    Text="工具开关与审批策略"
+                                    Text="内置与 MCP 工具清单及审批"
                                     Style="{StaticResource NavSubtitleStyle}"/>
                             </StackPanel>
                         </ListBoxItem>
@@ -263,12 +263,38 @@
                         <ListBoxItem>
                             <StackPanel>
                                 <TextBlock
-                                    Text="关于"
+                                    Text="MCP 服务"
                                     FontSize="{DynamicResource FontSizeSmall}"
                                     FontWeight="SemiBold"
                                     Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock
-                                    Text="版本信息与软件热更新"
+                                    Text="挂载外部工具与独立热更新"
+                                    Style="{StaticResource NavSubtitleStyle}"/>
+                            </StackPanel>
+                        </ListBoxItem>
+
+                        <ListBoxItem>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="Skills 技能"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock
+                                    Text="领域规范与可复用提示词"
+                                    Style="{StaticResource NavSubtitleStyle}"/>
+                            </StackPanel>
+                        </ListBoxItem>
+
+                        <ListBoxItem>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="关于与更新"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock
+                                    Text="KAgent 本体版本与更新通道"
                                     Style="{StaticResource NavSubtitleStyle}"/>
                             </StackPanel>
                         </ListBoxItem>
@@ -1262,7 +1288,8 @@
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1"
                             CornerRadius="{DynamicResource RadiusSm}"
-                            Padding="14,10">
+                            Padding="14,10"
+                            Margin="0,0,0,18">
                             <TextBlock
                                 Text="提示：此处设置作为默认全局策略，切换后立即生效。日常使用时也可以在各对话输入框下方快捷栏独立切换该对话的「本次授权 / 完全授权」。"
                                 FontSize="{DynamicResource FontSizeCaption}"
@@ -1270,16 +1297,787 @@
                                 TextWrapping="Wrap"
                                 LineHeight="19"/>
                         </Border>
+
+                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,18"/>
+
+                        <!-- 全部已注册工具清单（内置 + 已挂载 MCP） -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock
+                                    Text="已注册工具清单（内置 + MCP）"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock
+                                    Text="{Binding ToolsSummaryText}"
+                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    Foreground="{DynamicResource AccentTextBrush}"
+                                    Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <TextBox
+                                Grid.Column="1"
+                                Width="220"
+                                VerticalAlignment="Center"
+                                Text="{Binding ToolSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                controls:TextBoxHelper.Placeholder="搜索工具名、来源或描述…"
+                                Padding="9,6"/>
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding FilteredTools}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border
+                                        Background="{DynamicResource SurfacePrimaryBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{DynamicResource RadiusSm}"
+                                        Padding="12,9"
+                                        Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock
+                                                        Text="{Binding Name}"
+                                                        FontFamily="{DynamicResource FontFamilyMono}"
+                                                        FontSize="{DynamicResource FontSizeSmall}"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                                        VerticalAlignment="Center"
+                                                        Margin="0,0,8,0"/>
+                                                    <!-- 来源标签：内置 / MCP: xxx -->
+                                                    <Border
+                                                        CornerRadius="3"
+                                                        Padding="6,1.5"
+                                                        Margin="0,0,6,0"
+                                                        VerticalAlignment="Center">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="{DynamicResource SurfaceSecondaryBrush}"/>
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+                                                                <Setter Property="BorderThickness" Value="1"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsMcp}" Value="True">
+                                                                        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock
+                                                            Text="{Binding Source}"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    </Border>
+                                                    <!-- 风险标签 -->
+                                                    <Border
+                                                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="3"
+                                                        Padding="6,1.5"
+                                                        VerticalAlignment="Center">
+                                                        <TextBlock
+                                                            Text="{Binding RiskLabel}"
+                                                            FontSize="10.5"
+                                                            Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    </Border>
+                                                </WrapPanel>
+                                                <TextBlock
+                                                    Text="{Binding Description}"
+                                                    FontSize="{DynamicResource FontSizeCaption}"
+                                                    Foreground="{DynamicResource TextMutedBrush}"
+                                                    TextWrapping="Wrap"
+                                                    LineHeight="17"
+                                                    Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                            <CheckBox
+                                                Grid.Column="1"
+                                                IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                                Content="启用"
+                                                VerticalAlignment="Center"
+                                                Cursor="Hand"
+                                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                                FontSize="{DynamicResource FontSizeCaption}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- 分组 3：关于与软件热更新 -->
+                <!-- 分组 3：MCP 服务管理（独立安装与独立通道热更新） -->
+                <Grid>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedSectionIndex}" Value="3">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="240"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左侧 MCP 服务列表 -->
+                    <Border
+                        Grid.Column="0"
+                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="0,0,1,0"
+                        Padding="12,14">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock
+                                Grid.Row="0"
+                                Text="已配置 MCP 服务"
+                                FontSize="{DynamicResource FontSizeSmall}"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                Margin="2,0,0,8"/>
+
+                            <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                                <Button
+                                    Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding AddMcpServerCommand}"
+                                    Content="+ 新增服务"
+                                    Height="28"
+                                    Padding="10,2"
+                                    Margin="0,0,6,6"/>
+                                <Button
+                                    Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding AddSiemensMcpPresetCommand}"
+                                    Content="西门子 TIA 预设"
+                                    Height="28"
+                                    Padding="9,2"
+                                    Margin="0,0,0,6"
+                                    ToolTip="一键添加西门子 TIA Portal MCP 服务配置（独立开源通道）"/>
+                            </WrapPanel>
+
+                            <ListBox
+                                Grid.Row="2"
+                                ItemsSource="{Binding McpServers}"
+                                SelectedItem="{Binding SelectedMcpServer, Mode=TwoWay}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                FocusVisualStyle="{x:Null}">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="10,8"/>
+                                        <Setter Property="Margin" Value="0,0,0,6"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Cursor" Value="Hand"/>
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border
+                                                        x:Name="Card"
+                                                        Background="{DynamicResource SurfacePrimaryBrush}"
+                                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{DynamicResource RadiusSm}"
+                                                        Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    Grid.Column="0"
+                                                    Text="{Binding Name}"
+                                                    FontSize="{DynamicResource FontSizeSmall}"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Text="{Binding InstalledVersionText}"
+                                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                                    FontSize="10.5"
+                                                    Foreground="{DynamicResource TextMutedBrush}"
+                                                    Margin="6,0,0,0"/>
+                                            </Grid>
+                                            <TextBlock
+                                                Text="{Binding RunningBadge}"
+                                                FontSize="{DynamicResource FontSizeCaption}"
+                                                Margin="0,3,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+
+                    <!-- 右侧 MCP 服务详情与独立更新通道 -->
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="22,18,22,24" MaxWidth="660" HorizontalAlignment="Stretch">
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock
+                                        Text="MCP 服务管理"
+                                        FontSize="{DynamicResource FontSizeTitle}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="接入任意标准 stdio MCP Server，挂载的工具会自动出现在「工具与安全」列表中；每个 MCP 走独立热更新通道，与 KAgent 本体互不干扰。"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="1"
+                                    Style="{StaticResource GhostButton}"
+                                    Command="{Binding OpenMcpFolderCommand}"
+                                    Content="打开目录"
+                                    VerticalAlignment="Top"
+                                    Margin="10,0,0,0"/>
+                            </Grid>
+
+                            <Border
+                                Background="{DynamicResource SurfaceSecondaryBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{DynamicResource RadiusSm}"
+                                Padding="12,8"
+                                Margin="0,8,0,14">
+                                <StackPanel>
+                                    <TextBlock
+                                        Text="{Binding McpStatusMessage}"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                        TextWrapping="Wrap"/>
+                                    <ProgressBar
+                                        Minimum="0"
+                                        Maximum="100"
+                                        Value="{Binding McpUpdateProgressPercent, Mode=OneWay}"
+                                        Height="5"
+                                        Margin="0,8,0,0">
+                                        <ProgressBar.Style>
+                                            <Style TargetType="ProgressBar">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                <Setter Property="Background" Value="{DynamicResource SurfacePrimaryBrush}"/>
+                                                <Setter Property="BorderThickness" Value="0"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMcpBusy}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ProgressBar.Style>
+                                    </ProgressBar>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 未选中服务时的引导提示 -->
+                            <Border
+                                Background="{DynamicResource SurfacePrimaryBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{DynamicResource RadiusSm}"
+                                Padding="18,16">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasSelectedMcpServer}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock
+                                    Text="当前尚未添加任何 MCP 服务。点击左侧「+ 新增服务」配置任意本地/命令行 MCP（如 npx / python / exe），或点击「西门子 TIA 预设」一键添加并从独立开源仓库拉取。"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    Foreground="{DynamicResource TextSecondaryBrush}"
+                                    TextWrapping="Wrap"
+                                    LineHeight="22"/>
+                            </Border>
+
+                            <!-- 选中服务后的配置表单 -->
+                            <StackPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasSelectedMcpServer}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+
+                                <!-- 运行操作条 -->
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                    <Button
+                                        Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding SaveMcpServerCommand}"
+                                        Content="保存并应用"
+                                        Padding="12,5"
+                                        Margin="0,0,8,6"/>
+                                    <Button
+                                        Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding ToggleMcpRunCommand}"
+                                        Content="{Binding McpToggleRunButtonText}"
+                                        Padding="12,5"
+                                        Margin="0,0,8,6"/>
+                                    <Button
+                                        Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding ReloadMcpServerCommand}"
+                                        Content="热重载"
+                                        Padding="10,5"
+                                        Margin="0,0,8,6"/>
+                                    <Button
+                                        Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding UpdateSelectedMcpCommand}"
+                                        Content="独立通道热更新/安装"
+                                        Padding="12,5"
+                                        Margin="0,0,8,6"
+                                        ToolTip="按下方配置的独立 GitHub 仓库检查并免重启热替换当前 MCP 服务"/>
+                                    <Button
+                                        Style="{StaticResource GhostButton}"
+                                        Command="{Binding DeleteMcpServerCommand}"
+                                        Content="删除"
+                                        Foreground="{DynamicResource StatusDangerBrush}"
+                                        Margin="0,0,0,6"/>
+                                </WrapPanel>
+
+                                <Border
+                                    Background="{DynamicResource SurfacePrimaryBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{DynamicResource RadiusSm}"
+                                    Padding="16,14"
+                                    Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock
+                                                Grid.Column="0"
+                                                Text="基础启动配置（stdio）"
+                                                FontSize="{DynamicResource FontSizeSmall}"
+                                                FontWeight="SemiBold"
+                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <CheckBox
+                                                Grid.Column="1"
+                                                IsChecked="{Binding McpEnabled, Mode=TwoWay}"
+                                                Content="启动软件时自动挂载"
+                                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                                FontSize="{DynamicResource FontSizeCaption}"/>
+                                        </Grid>
+
+                                        <TextBlock Text="服务名称（工具来源标识）" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding McpName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" controls:TextBoxHelper.Placeholder="例如 siemens-tia 或 filesystem" Padding="10,7" Margin="0,0,0,10"/>
+
+                                        <TextBlock Text="服务说明" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding McpDescription, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" controls:TextBoxHelper.Placeholder="简要描述此 MCP 提供的能力" Padding="10,7" Margin="0,0,0,10"/>
+
+                                        <TextBlock Text="启动命令 / 可执行文件路径" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox
+                                                Grid.Column="0"
+                                                Text="{Binding McpCommand, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                controls:TextBoxHelper.Placeholder="可执行文件绝对路径，或 npx / python / node（支持热更新的仓库可留空后直接点安装）"
+                                                Padding="10,7"/>
+                                            <Button
+                                                Grid.Column="1"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Command="{Binding BrowseMcpCommandCommand}"
+                                                Content="浏览…"
+                                                Margin="8,0,0,0"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="12"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="启动参数（可选）" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                                <TextBox Text="{Binding McpArguments, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" controls:TextBoxHelper.Placeholder="例如 -y @modelcontextprotocol/server-..." Padding="10,7"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="工作目录（可选）" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                                <TextBox Text="{Binding McpWorkingDir, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" controls:TextBoxHelper.Placeholder="留空默认程序所在目录" Padding="10,7"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 独立更新通道配置 -->
+                                <Border
+                                    Background="{DynamicResource SurfacePrimaryBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{DynamicResource RadiusSm}"
+                                    Padding="16,14">
+                                    <StackPanel>
+                                        <TextBlock
+                                            Text="独立更新通道（GitHub Releases，免重启热替换）"
+                                            FontSize="{DynamicResource FontSizeSmall}"
+                                            FontWeight="SemiBold"
+                                            Foreground="{DynamicResource TextPrimaryBrush}"
+                                            Margin="0,0,0,4"/>
+                                        <TextBlock
+                                            Text="该 MCP 服务走自己的 GitHub 仓库发版，与 KAgent 主程序更新完全解耦。"
+                                            FontSize="{DynamicResource FontSizeCaption}"
+                                            Foreground="{DynamicResource TextMutedBrush}"
+                                            Margin="0,0,0,10"/>
+
+                                        <TextBlock Text="GitHub 仓库（owner/repo）" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding McpUpdateRepo, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" controls:TextBoxHelper.Placeholder="例如 datastruct1/Siemens.Tia.McpServer" Padding="10,7" Margin="0,0,0,10"/>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="12"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Release 压缩包前缀（可选）" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                                <TextBox Text="{Binding McpAssetPrefix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" controls:TextBoxHelper.Placeholder="例如 Siemens.McpServer-" Padding="10,7"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="包内主程序名（可选）" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                                <TextBox Text="{Binding McpExecutableName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" controls:TextBoxHelper.Placeholder="例如 Siemens.McpServer.exe" Padding="10,7"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 分组 4：Skills 技能管理 -->
+                <Grid>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedSectionIndex}" Value="4">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="240"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左侧 Skills 列表 -->
+                    <Border
+                        Grid.Column="0"
+                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="0,0,1,0"
+                        Padding="12,14">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock
+                                Grid.Row="0"
+                                Text="本地 Skills 列表"
+                                FontSize="{DynamicResource FontSizeSmall}"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                Margin="2,0,0,8"/>
+
+                            <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                                <Button
+                                    Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding AddSkillCommand}"
+                                    Content="+ 新建"
+                                    Height="28"
+                                    Padding="10,2"
+                                    Margin="0,0,6,6"/>
+                                <Button
+                                    Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding ImportSkillFileCommand}"
+                                    Content="导入 .md"
+                                    Height="28"
+                                    Padding="9,2"
+                                    Margin="0,0,6,6"/>
+                                <Button
+                                    Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding AddSiemensSkillTemplateCommand}"
+                                    Content="TIA 规范模板"
+                                    Height="28"
+                                    Padding="9,2"
+                                    Margin="0,0,0,6"
+                                    ToolTip="一键导入西门子 TIA V20 (SCL / SIMATIC SD .s7dcl) 工程规范技能"/>
+                            </WrapPanel>
+
+                            <ListBox
+                                Grid.Row="2"
+                                ItemsSource="{Binding Skills}"
+                                SelectedItem="{Binding SelectedSkill, Mode=TwoWay}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                FocusVisualStyle="{x:Null}">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="10,8"/>
+                                        <Setter Property="Margin" Value="0,0,0,6"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Cursor" Value="Hand"/>
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border
+                                                        x:Name="Card"
+                                                        Background="{DynamicResource SurfacePrimaryBrush}"
+                                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{DynamicResource RadiusSm}"
+                                                        Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                                <TextBlock
+                                                    Text="{Binding Name}"
+                                                    FontSize="{DynamicResource FontSizeSmall}"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock
+                                                    Text="{Binding Description}"
+                                                    FontSize="{DynamicResource FontSizeCaption}"
+                                                    Foreground="{DynamicResource TextMutedBrush}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <CheckBox
+                                                Grid.Column="1"
+                                                IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                                VerticalAlignment="Center"
+                                                ToolTip="启用 / 禁用此技能"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+
+                    <!-- 右侧 Skill 编辑器 -->
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="22,18,22,24" MaxWidth="680" HorizontalAlignment="Stretch">
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock
+                                        Text="Skills 领域技能"
+                                        FontSize="{DynamicResource FontSizeTitle}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="{Binding SkillsStatusMessage}"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="1"
+                                    Style="{StaticResource GhostButton}"
+                                    Command="{Binding OpenSkillsFolderCommand}"
+                                    Content="打开目录"
+                                    VerticalAlignment="Top"
+                                    Margin="10,0,0,0"/>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,10,0,14"/>
+
+                            <!-- 无选中技能时的空态 -->
+                            <Border
+                                Background="{DynamicResource SurfacePrimaryBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{DynamicResource RadiusSm}"
+                                Padding="18,16">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasSelectedSkill}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock
+                                    Text="尚未创建任何 Skill。通过 Skill 可以把任意专业领域知识（如西门子 TIA V20 规范、代码审查清单、团队架构约束等）封装为 .md 技能包按需开关。"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    Foreground="{DynamicResource TextSecondaryBrush}"
+                                    TextWrapping="Wrap"
+                                    LineHeight="22"/>
+                            </Border>
+
+                            <!-- 技能编辑区 -->
+                            <StackPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasSelectedSkill}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                        <Button
+                                            Style="{StaticResource PrimaryButton}"
+                                            Command="{Binding SaveSkillCommand}"
+                                            Content="保存技能"
+                                            Padding="12,5"
+                                            Margin="0,0,8,0"/>
+                                        <Button
+                                            Style="{StaticResource GhostButton}"
+                                            Command="{Binding DeleteSkillCommand}"
+                                            Content="删除技能"
+                                            Foreground="{DynamicResource StatusDangerBrush}"/>
+                                    </StackPanel>
+                                    <CheckBox
+                                        Grid.Column="1"
+                                        IsChecked="{Binding SkillIsEnabled, Mode=TwoWay}"
+                                        Content="启用该技能"
+                                        VerticalAlignment="Center"
+                                        Foreground="{DynamicResource TextSecondaryBrush}"
+                                        FontSize="{DynamicResource FontSizeCaption}"/>
+                                </Grid>
+
+                                <TextBlock Text="技能名称" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                <TextBox Text="{Binding SkillName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="10,7" Margin="0,0,0,10"/>
+
+                                <TextBlock Text="简短描述" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                <TextBox Text="{Binding SkillDescription, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="10,7" Margin="0,0,0,10"/>
+
+                                <TextBlock Text="技能指令正文（Markdown，启用后自动注入系统提示词）" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                <TextBox
+                                    Text="{Binding SkillContent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                    AcceptsReturn="True"
+                                    AcceptsTab="True"
+                                    TextWrapping="Wrap"
+                                    MinHeight="280"
+                                    MaxHeight="460"
+                                    VerticalScrollBarVisibility="Auto"
+                                    VerticalContentAlignment="Top"
+                                    Padding="10,9"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 分组 5：关于与 KAgent 本体软件更新 -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ScrollViewer.Style>
                         <Style TargetType="ScrollViewer">
                             <Setter Property="Visibility" Value="Collapsed"/>
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding SelectedSectionIndex}" Value="3">
+                                <DataTrigger Binding="{Binding SelectedSectionIndex}" Value="5">
                                     <Setter Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
                             </Style.Triggers>
@@ -1292,14 +2090,14 @@
                             FontWeight="SemiBold"
                             Foreground="{DynamicResource TextPrimaryBrush}"/>
                         <TextBlock
-                            Text="KUNO · ENGINEERING AGENT WORKBENCH"
+                            Text="KUNO · UNIVERSAL DESKTOP AI AGENT WORKBENCH"
                             FontFamily="{DynamicResource FontFamilyMono}"
                             FontSize="{DynamicResource FontSizeCaption}"
                             Foreground="{DynamicResource AccentTextBrush}"
                             Margin="0,4,0,16"/>
                         <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,18"/>
 
-                        <!-- 版本与运行状态卡片 -->
+                        <!-- KAgent 本体版本卡片 -->
                         <Border
                             Background="{DynamicResource SurfacePrimaryBrush}"
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -1315,33 +2113,28 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
                                         <TextBlock
-                                            Text="组件版本与状态"
+                                            Text="KAgent 本体更新通道"
                                             FontSize="{DynamicResource FontSizeSmall}"
                                             FontWeight="SemiBold"
                                             Foreground="{DynamicResource TextPrimaryBrush}"/>
                                         <TextBlock
-                                            Text="直接从 GitHub Releases 检查更新，支持 Siemens MCP 免重启热替换与 KAgent 一键更新重启。"
+                                            Text="此通道仅更新 KAgent 客户端本身；外部 MCP 服务（如西门子 TIA MCP）在「MCP 服务」页走各自独立仓库热更新。"
                                             FontSize="{DynamicResource FontSizeCaption}"
                                             Foreground="{DynamicResource TextMutedBrush}"
                                             TextWrapping="Wrap"
                                             Margin="0,3,0,0"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
-                                        <Button
-                                            Style="{StaticResource PrimaryButton}"
-                                            Command="{Binding CheckUpdateCommand}"
-                                            Content="检查更新"
-                                            Padding="12,5"
-                                            Margin="0,0,6,0"/>
-                                        <Button
-                                            Style="{StaticResource GhostButton}"
-                                            Command="{Binding ReloadMcpCommand}"
-                                            Content="重载 MCP"
-                                            ToolTip="重新启动本地 Siemens.McpServer.exe 并刷新工具列表"/>
-                                    </StackPanel>
+                                    <Button
+                                        Grid.Column="1"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding CheckUpdateCommand}"
+                                        Content="检查更新"
+                                        Padding="12,5"
+                                        VerticalAlignment="Top"
+                                        Margin="12,0,0,0"/>
                                 </Grid>
 
-                                <UniformGrid Columns="3" Margin="0,0,-8,12">
+                                <UniformGrid Columns="3" Margin="0,0,-8,4">
                                     <Border
                                         Background="{DynamicResource SurfaceSecondaryBrush}"
                                         BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -1351,33 +2144,11 @@
                                         Margin="0,0,8,0">
                                         <StackPanel>
                                             <TextBlock
-                                                Text="KAgent 当前版本"
+                                                Text="当前版本"
                                                 FontSize="{DynamicResource FontSizeCaption}"
                                                 Foreground="{DynamicResource TextMutedBrush}"/>
                                             <TextBlock
                                                 Text="{Binding CurrentKAgentVersionText}"
-                                                FontFamily="{DynamicResource FontFamilyMono}"
-                                                FontSize="{DynamicResource FontSizeSubtitle}"
-                                                FontWeight="SemiBold"
-                                                Foreground="{DynamicResource TextPrimaryBrush}"
-                                                Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border
-                                        Background="{DynamicResource SurfaceSecondaryBrush}"
-                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="{DynamicResource RadiusSm}"
-                                        Padding="10,8"
-                                        Margin="0,0,8,0">
-                                        <StackPanel>
-                                            <TextBlock
-                                                Text="Siemens MCP 版本"
-                                                FontSize="{DynamicResource FontSizeCaption}"
-                                                Foreground="{DynamicResource TextMutedBrush}"/>
-                                            <TextBlock
-                                                Text="{Binding CurrentMcpVersionText}"
                                                 FontFamily="{DynamicResource FontFamilyMono}"
                                                 FontSize="{DynamicResource FontSizeSubtitle}"
                                                 FontWeight="SemiBold"
@@ -1409,15 +2180,30 @@
                                                 Margin="0,5,0,0"/>
                                         </StackPanel>
                                     </Border>
-                                </UniformGrid>
 
-                                <TextBlock
-                                    FontSize="{DynamicResource FontSizeCaption}"
-                                    Foreground="{DynamicResource TextSecondaryBrush}"
-                                    TextWrapping="Wrap">
-                                    <Run Text="MCP 运行状态："/>
-                                    <Run Text="{Binding McpRuntimeStatusText, Mode=OneWay}" FontWeight="SemiBold"/>
-                                </TextBlock>
+                                    <Border
+                                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{DynamicResource RadiusSm}"
+                                        Padding="10,8"
+                                        Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock
+                                                Text="更新源仓库"
+                                                FontSize="{DynamicResource FontSizeCaption}"
+                                                Foreground="{DynamicResource TextMutedBrush}"/>
+                                            <TextBlock
+                                                Text="{Binding KAgentUpdateRepoText}"
+                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                FontSize="{DynamicResource FontSizeCaption}"
+                                                FontWeight="SemiBold"
+                                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                                TextTrimming="CharacterEllipsis"
+                                                Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
                             </StackPanel>
                         </Border>
 
@@ -1437,7 +2223,6 @@
                                     TextWrapping="Wrap"
                                     Margin="0,0,0,10"/>
 
-                                <!-- 下载/安装进度条（仅更新进行中显示） -->
                                 <ProgressBar
                                     Minimum="0"
                                     Maximum="100"
@@ -1467,12 +2252,6 @@
                                         Padding="12,6"
                                         Margin="0,0,8,6"/>
                                     <Button
-                                        Style="{StaticResource SecondaryButton}"
-                                        Command="{Binding HotUpdateMcpCommand}"
-                                        Content="{Binding McpUpdateButtonText}"
-                                        Padding="12,6"
-                                        Margin="0,0,8,6"/>
-                                    <Button
                                         Style="{StaticResource GhostButton}"
                                         Command="{Binding OpenReleasesPageCommand}"
                                         Content="打开发布页"
@@ -1482,7 +2261,7 @@
                                 <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,12"/>
 
                                 <TextBlock
-                                    Text="下载加速镜像前缀（可选，国内访问 GitHub 较慢时填写，留空直连）"
+                                    Text="下载加速镜像前缀（可选，同时适用于 KAgent 与 MCP 独立更新通道，留空直连 GitHub）"
                                     FontSize="{DynamicResource FontSizeCaption}"
                                     Foreground="{DynamicResource TextMutedBrush}"
                                     Margin="0,0,0,6"/>
@@ -1539,7 +2318,7 @@
                             CornerRadius="{DynamicResource RadiusSm}"
                             Padding="14,10">
                             <TextBlock
-                                Text="提示：用户配置与对话记录保存在 %LocalAppData%\PortalAgent，热更新仅替换程序目录文件，不会丢失 API Key 与历史对话。"
+                                Text="提示：配置、MCP 列表、Skills 与对话记录均保存在 %LocalAppData%\PortalAgent，更新 KAgent 客户端不会丢失任何配置或已安装的 MCP 服务。"
                                 FontSize="{DynamicResource FontSizeCaption}"
                                 Foreground="{DynamicResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"

@@ -1,14 +1,17 @@
 ﻿using Agent.Core.LLM;
 using Agent.Core.Models;
+using Agent.Core.Skills;
 using Agent.Core.Tools;
 using Agent.View.Base;
 using Agent.View.Models;
 using Agent.View.Services;
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -108,22 +111,139 @@ namespace Agent.View.ViewModels
         }
     }
 
+    public sealed class ToolItemViewModel : OnProperty
+    {
+        private readonly Action<ToolItemViewModel> _onToggle;
+
+        public ToolItemViewModel(RegisteredToolInfo info, Action<ToolItemViewModel> onToggle)
+        {
+            _onToggle = onToggle;
+            Name = info.Name;
+            Description = info.Description;
+            Source = info.Source;
+            IsMcp = info.IsMcp;
+            RiskLevel = info.RiskLevel;
+            _isEnabled = info.IsEnabled;
+        }
+
+        public string Name { get; }
+        public string Description { get; }
+        public string Source { get; }
+        public bool IsMcp { get; }
+        public ToolRiskLevel RiskLevel { get; }
+
+        public string RiskLabel
+        {
+            get
+            {
+                switch (RiskLevel)
+                {
+                    case ToolRiskLevel.Dangerous: return "高危";
+                    case ToolRiskLevel.Write: return "写入";
+                    default: return "只读";
+                }
+            }
+        }
+
+        private bool _isEnabled;
+        public bool IsEnabled
+        {
+            get => _isEnabled;
+            set
+            {
+                if (SetProperty(ref _isEnabled, value, nameof(IsEnabled)))
+                {
+                    _onToggle?.Invoke(this);
+                }
+            }
+        }
+    }
+
+    public sealed class McpServerItemViewModel : OnProperty
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public bool Enabled { get; set; }
+        public bool IsRunning { get; set; }
+        public int ToolCount { get; set; }
+        public string StatusText { get; set; } = string.Empty;
+        public string InstalledVersionText { get; set; } = string.Empty;
+        public string Command { get; set; } = string.Empty;
+        public string Arguments { get; set; } = string.Empty;
+        public string WorkingDir { get; set; } = string.Empty;
+        public string UpdateRepo { get; set; } = string.Empty;
+        public string AssetPrefix { get; set; } = string.Empty;
+        public string ExecutableName { get; set; } = string.Empty;
+
+        public string RunningBadge => IsRunning ? $"运行中 · {ToolCount} 工具" : (Enabled ? "未运行" : "已禁用");
+    }
+
+    public sealed class SkillItemViewModel : OnProperty
+    {
+        private readonly Action<SkillItemViewModel> _onToggle;
+
+        public SkillItemViewModel(AgentSkill skill, Action<SkillItemViewModel> onToggle)
+        {
+            _onToggle = onToggle;
+            Id = skill.Id;
+            Name = skill.Name;
+            Description = skill.Description;
+            Content = skill.Content;
+            FilePath = skill.FilePath;
+            _isEnabled = skill.IsEnabled;
+        }
+
+        public string Id { get; }
+        public string Name { get; }
+        public string Description { get; }
+        public string Content { get; }
+        public string FilePath { get; }
+
+        private bool _isEnabled;
+        public bool IsEnabled
+        {
+            get => _isEnabled;
+            set
+            {
+                if (SetProperty(ref _isEnabled, value, nameof(IsEnabled)))
+                {
+                    _onToggle?.Invoke(this);
+                }
+            }
+        }
+    }
+
     public class SettingViewModel : ViewModelBase
     {
         private readonly ILlmClient _llm;
         private readonly AiSettingStore _store;
         private readonly AppUpdateService _updateService;
+        private readonly ToolRegistry _toolRegistry;
+        private readonly McpManagerService _mcpManager;
+        private readonly SkillManager _skillManager;
         private bool _isGetting;
         private bool _isSwitchingProvider;
+        private bool _isLoadingMcpForm;
+        private bool _isLoadingSkillForm;
         private ToolApprovalMode _approvalMode = ToolApprovalMode.AskEveryTime;
         private UpdateCheckResult _lastUpdateCheck;
         private bool _silentCheckTriggered;
 
-        public SettingViewModel(ILlmClient llm, AiSettingStore store, AppUpdateService updateService)
+        public SettingViewModel(
+            ILlmClient llm,
+            AiSettingStore store,
+            AppUpdateService updateService,
+            ToolRegistry toolRegistry,
+            McpManagerService mcpManager,
+            SkillManager skillManager)
         {
             _llm = llm ?? throw new ArgumentNullException(nameof(llm));
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _updateService = updateService ?? throw new ArgumentNullException(nameof(updateService));
+            _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
+            _mcpManager = mcpManager ?? throw new ArgumentNullException(nameof(mcpManager));
+            _skillManager = skillManager ?? throw new ArgumentNullException(nameof(skillManager));
 
             GetModelsCommand = new RelayCommand(async () => await GetModelsAsync(), () => !_isGetting);
             SaveCommand = new RelayCommand(Save);
@@ -131,23 +251,46 @@ namespace Agent.View.ViewModels
             BackCommand = new RelayCommand(() => BackRequested?.Invoke(this, EventArgs.Empty));
             AddProviderCommand = new RelayCommand(AddProvider);
             RemoveProviderCommand = new RelayCommand(RemoveProvider, () => SelectedProvider != null && Providers.Count > 1);
+
             CheckUpdateCommand = new RelayCommand(async () => await CheckForUpdatesAsync(silent: false), () => !IsCheckingUpdate && !IsUpdating);
-            HotUpdateMcpCommand = new RelayCommand(async () => await HotUpdateMcpAsync(), () => CanHotUpdateMcp);
             UpdateKAgentCommand = new RelayCommand(async () => await UpdateKAgentAsync(), () => CanUpdateKAgent);
-            ReloadMcpCommand = new RelayCommand(async () => await ReloadMcpAsync(), () => !IsUpdating);
             OpenReleasesPageCommand = new RelayCommand(OpenReleasesPage);
+
+            AddMcpServerCommand = new RelayCommand(AddNewMcpServer);
+            AddSiemensMcpPresetCommand = new RelayCommand(AddSiemensMcpPreset);
+            BrowseMcpCommandCommand = new RelayCommand(BrowseMcpCommand);
+            SaveMcpServerCommand = new RelayCommand(async () => await SaveSelectedMcpServerAsync(), () => SelectedMcpServer != null && !IsMcpBusy);
+            DeleteMcpServerCommand = new RelayCommand(DeleteSelectedMcpServer, () => SelectedMcpServer != null && !IsMcpBusy);
+            ToggleMcpRunCommand = new RelayCommand(async () => await ToggleSelectedMcpRunAsync(), () => SelectedMcpServer != null && !IsMcpBusy);
+            ReloadMcpServerCommand = new RelayCommand(async () => await ReloadSelectedMcpServerAsync(), () => SelectedMcpServer != null && !IsMcpBusy);
+            UpdateSelectedMcpCommand = new RelayCommand(async () => await UpdateSelectedMcpAsync(), () => CanUpdateSelectedMcp);
+            OpenMcpFolderCommand = new RelayCommand(OpenMcpFolder);
+
+            AddSkillCommand = new RelayCommand(AddNewSkill);
+            ImportSkillFileCommand = new RelayCommand(ImportSkillFile);
+            AddSiemensSkillTemplateCommand = new RelayCommand(AddSiemensSkillTemplate);
+            SaveSkillCommand = new RelayCommand(SaveSelectedSkill, () => SelectedSkill != null);
+            DeleteSkillCommand = new RelayCommand(DeleteSelectedSkill, () => SelectedSkill != null);
+            OpenSkillsFolderCommand = new RelayCommand(OpenSkillsFolder);
 
             AvaliableModels = new ObservableCollection<string>();
             ModelOptions = new ObservableCollection<ModelOptionViewModel>();
             SelectedModels = new ObservableCollection<string>();
             Providers = new ObservableCollection<ProviderProfileViewModel>();
+            FilteredTools = new ObservableCollection<ToolItemViewModel>();
+            McpServers = new ObservableCollection<McpServerItemViewModel>();
+            Skills = new ObservableCollection<SkillItemViewModel>();
+
             AppearanceTheme.ThemeChanged += (s, e) => NotifyAppearanceChanged();
-            if (App.CurrentApp != null)
-            {
-                App.CurrentApp.McpStateChanged += OnAppMcpStateChanged;
-            }
+            _toolRegistry.ToolsChanged += OnToolsRegistryChanged;
+            _mcpManager.StateChanged += OnMcpManagerStateChanged;
+            _skillManager.SkillsChanged += OnSkillsManagerChanged;
+
             RefreshFromStore();
             RefreshVersionInfo();
+            RefreshToolsList();
+            RefreshMcpServersList();
+            RefreshSkillsList();
         }
 
         public event EventHandler BackRequested;
@@ -242,6 +385,9 @@ namespace Agent.View.ViewModels
             NotifyApprovalModeChanged();
             NotifyAppearanceChanged();
             RefreshVersionInfo();
+            RefreshToolsList();
+            RefreshMcpServersList();
+            RefreshSkillsList();
         }
 
         #region appearance
@@ -374,7 +520,690 @@ namespace Agent.View.ViewModels
         }
         #endregion
 
-        #region app update
+        #region tools catalog
+        public ObservableCollection<ToolItemViewModel> FilteredTools { get; }
+
+        private string _toolSearchText = string.Empty;
+        public string ToolSearchText
+        {
+            get => _toolSearchText;
+            set
+            {
+                if (SetProperty(ref _toolSearchText, value ?? string.Empty, nameof(ToolSearchText)))
+                {
+                    RefreshToolsList();
+                }
+            }
+        }
+
+        private string _toolsSummaryText = string.Empty;
+        public string ToolsSummaryText
+        {
+            get => _toolsSummaryText;
+            private set => SetProperty(ref _toolsSummaryText, value ?? string.Empty, nameof(ToolsSummaryText));
+        }
+
+        private void OnToolsRegistryChanged(object sender, EventArgs e)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null)
+                return;
+            dispatcher.BeginInvoke(new Action(RefreshToolsList));
+        }
+
+        public void RefreshToolsList()
+        {
+            var all = _toolRegistry.GetAllTools();
+            var builtInCount = all.Count(t => !t.IsMcp);
+            var mcpCount = all.Count(t => t.IsMcp);
+            var enabledCount = all.Count(t => t.IsEnabled);
+            ToolsSummaryText = $"共 {all.Count} 个工具（内置 {builtInCount} · MCP {mcpCount} · 已启用 {enabledCount}）";
+
+            var query = (_toolSearchText ?? string.Empty).Trim();
+            FilteredTools.Clear();
+            foreach (var info in all)
+            {
+                if (!string.IsNullOrEmpty(query) &&
+                    info.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    info.Description.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    info.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+                FilteredTools.Add(new ToolItemViewModel(info, OnToolItemToggled));
+            }
+        }
+
+        private void OnToolItemToggled(ToolItemViewModel item)
+        {
+            if (item == null)
+                return;
+            _toolRegistry.SetEnabled(item.Name, item.IsEnabled);
+            var latest = _store.Load();
+            latest.DisabledTools = _toolRegistry.GetDisabledToolNames().ToList();
+            _store.Save(latest);
+        }
+        #endregion
+
+        #region mcp servers
+        public ObservableCollection<McpServerItemViewModel> McpServers { get; }
+
+        private McpServerItemViewModel _selectedMcpServer;
+        public McpServerItemViewModel SelectedMcpServer
+        {
+            get => _selectedMcpServer;
+            set
+            {
+                if (SetProperty(ref _selectedMcpServer, value, nameof(SelectedMcpServer)))
+                {
+                    LoadMcpForm(value);
+                    OnPropertyChanged(nameof(HasSelectedMcpServer));
+                    OnPropertyChanged(nameof(McpToggleRunButtonText));
+                    OnPropertyChanged(nameof(CanUpdateSelectedMcp));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        public bool HasSelectedMcpServer => SelectedMcpServer != null;
+        public string McpToggleRunButtonText => SelectedMcpServer != null && SelectedMcpServer.IsRunning ? "停止服务" : "启动服务";
+        public bool CanUpdateSelectedMcp => !IsMcpBusy && SelectedMcpServer != null && !string.IsNullOrWhiteSpace(McpUpdateRepo);
+
+        private string _mcpName = string.Empty;
+        public string McpName
+        {
+            get => _mcpName;
+            set => SetProperty(ref _mcpName, value ?? string.Empty, nameof(McpName));
+        }
+
+        private string _mcpDescription = string.Empty;
+        public string McpDescription
+        {
+            get => _mcpDescription;
+            set => SetProperty(ref _mcpDescription, value ?? string.Empty, nameof(McpDescription));
+        }
+
+        private bool _mcpEnabled = true;
+        public bool McpEnabled
+        {
+            get => _mcpEnabled;
+            set => SetProperty(ref _mcpEnabled, value, nameof(McpEnabled));
+        }
+
+        private string _mcpCommand = string.Empty;
+        public string McpCommand
+        {
+            get => _mcpCommand;
+            set => SetProperty(ref _mcpCommand, value ?? string.Empty, nameof(McpCommand));
+        }
+
+        private string _mcpArguments = string.Empty;
+        public string McpArguments
+        {
+            get => _mcpArguments;
+            set => SetProperty(ref _mcpArguments, value ?? string.Empty, nameof(McpArguments));
+        }
+
+        private string _mcpWorkingDir = string.Empty;
+        public string McpWorkingDir
+        {
+            get => _mcpWorkingDir;
+            set => SetProperty(ref _mcpWorkingDir, value ?? string.Empty, nameof(McpWorkingDir));
+        }
+
+        private string _mcpUpdateRepo = string.Empty;
+        public string McpUpdateRepo
+        {
+            get => _mcpUpdateRepo;
+            set
+            {
+                if (SetProperty(ref _mcpUpdateRepo, value ?? string.Empty, nameof(McpUpdateRepo)))
+                {
+                    OnPropertyChanged(nameof(CanUpdateSelectedMcp));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        private string _mcpAssetPrefix = string.Empty;
+        public string McpAssetPrefix
+        {
+            get => _mcpAssetPrefix;
+            set => SetProperty(ref _mcpAssetPrefix, value ?? string.Empty, nameof(McpAssetPrefix));
+        }
+
+        private string _mcpExecutableName = string.Empty;
+        public string McpExecutableName
+        {
+            get => _mcpExecutableName;
+            set => SetProperty(ref _mcpExecutableName, value ?? string.Empty, nameof(McpExecutableName));
+        }
+
+        private bool _isMcpBusy;
+        public bool IsMcpBusy
+        {
+            get => _isMcpBusy;
+            private set
+            {
+                if (SetProperty(ref _isMcpBusy, value, nameof(IsMcpBusy)))
+                {
+                    OnPropertyChanged(nameof(CanUpdateSelectedMcp));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        private double _mcpUpdateProgressPercent;
+        public double McpUpdateProgressPercent
+        {
+            get => _mcpUpdateProgressPercent;
+            private set => SetProperty(ref _mcpUpdateProgressPercent, value, nameof(McpUpdateProgressPercent));
+        }
+
+        private string _mcpStatusMessage = "支持添加任意标准 stdio MCP 服务；各 MCP 的更新独立于 KAgent 本体。";
+        public string McpStatusMessage
+        {
+            get => _mcpStatusMessage;
+            private set => SetProperty(ref _mcpStatusMessage, value ?? string.Empty, nameof(McpStatusMessage));
+        }
+
+        public ICommand AddMcpServerCommand { get; }
+        public ICommand AddSiemensMcpPresetCommand { get; }
+        public ICommand BrowseMcpCommandCommand { get; }
+        public ICommand SaveMcpServerCommand { get; }
+        public ICommand DeleteMcpServerCommand { get; }
+        public ICommand ToggleMcpRunCommand { get; }
+        public ICommand ReloadMcpServerCommand { get; }
+        public ICommand UpdateSelectedMcpCommand { get; }
+        public ICommand OpenMcpFolderCommand { get; }
+
+        private void OnMcpManagerStateChanged(object sender, EventArgs e)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null)
+                return;
+            dispatcher.BeginInvoke(new Action(() => RefreshMcpServersList()));
+        }
+
+        public void RefreshMcpServersList(string selectId = null)
+        {
+            var targetId = selectId ?? SelectedMcpServer?.Id;
+            var snapshots = _mcpManager.GetSnapshots();
+
+            McpServers.Clear();
+            foreach (var snap in snapshots)
+            {
+                McpServers.Add(new McpServerItemViewModel
+                {
+                    Id = snap.Profile.Id,
+                    Name = snap.Profile.Name,
+                    Description = snap.Profile.Description,
+                    Enabled = snap.Profile.Enabled,
+                    IsRunning = snap.IsRunning,
+                    ToolCount = snap.ToolCount,
+                    StatusText = snap.StatusText,
+                    InstalledVersionText = snap.InstalledVersionText,
+                    Command = snap.Profile.Command,
+                    Arguments = snap.Profile.Arguments,
+                    WorkingDir = snap.Profile.WorkingDir,
+                    UpdateRepo = snap.Profile.UpdateRepo,
+                    AssetPrefix = snap.Profile.AssetPrefix,
+                    ExecutableName = snap.Profile.ExecutableName
+                });
+            }
+
+            var next = !string.IsNullOrWhiteSpace(targetId)
+                ? McpServers.FirstOrDefault(m => string.Equals(m.Id, targetId, StringComparison.OrdinalIgnoreCase))
+                : McpServers.FirstOrDefault();
+
+            if (!_isLoadingMcpForm)
+            {
+                SelectedMcpServer = next ?? McpServers.FirstOrDefault();
+            }
+            OnPropertyChanged(nameof(McpToggleRunButtonText));
+        }
+
+        private void LoadMcpForm(McpServerItemViewModel item)
+        {
+            _isLoadingMcpForm = true;
+            try
+            {
+                McpName = item?.Name ?? string.Empty;
+                McpDescription = item?.Description ?? string.Empty;
+                McpEnabled = item?.Enabled ?? true;
+                McpCommand = item?.Command ?? string.Empty;
+                McpArguments = item?.Arguments ?? string.Empty;
+                McpWorkingDir = item?.WorkingDir ?? string.Empty;
+                McpUpdateRepo = item?.UpdateRepo ?? string.Empty;
+                McpAssetPrefix = item?.AssetPrefix ?? string.Empty;
+                McpExecutableName = item?.ExecutableName ?? string.Empty;
+            }
+            finally
+            {
+                _isLoadingMcpForm = false;
+            }
+        }
+
+        private void AddNewMcpServer()
+        {
+            var profile = new McpServerProfile
+            {
+                Name = $"mcp-server-{McpServers.Count + 1}",
+                Description = "自定义 stdio MCP 服务",
+                Enabled = true
+            };
+            _mcpManager.SaveProfile(profile);
+            RefreshMcpServersList(profile.Id);
+            McpStatusMessage = "已新建 MCP 服务项，请填写启动命令（或独立更新仓库）后点击「保存并应用」。";
+        }
+
+        private void AddSiemensMcpPreset()
+        {
+            var existing = McpServers.FirstOrDefault(m =>
+                string.Equals(m.Id, "siemens-tia", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(m.Name, "siemens-tia", StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                SelectedMcpServer = existing;
+                McpStatusMessage = "已存在 siemens-tia 配置；可直接点击「独立通道热更新/安装」拉取最新独立开源版。";
+                return;
+            }
+
+            var preset = McpManagerService.CreateSiemensTiaPreset();
+            _mcpManager.SaveProfile(preset);
+            RefreshMcpServersList(preset.Id);
+            McpStatusMessage = string.IsNullOrWhiteSpace(preset.Command)
+                ? "已添加西门子 TIA MCP 预设（独立仓库 datastruct1/Siemens.Tia.McpServer），点击「独立通道热更新/安装」即可免重启在线安装。"
+                : "已添加西门子 TIA MCP 预设并关联本地程序，点击「启动服务」即可挂载工具。";
+        }
+
+        private void BrowseMcpCommand()
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "选择 MCP 服务可执行文件",
+                Filter = "可执行程序 (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|所有文件 (*.*)|*.*"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                McpCommand = dlg.FileName;
+                if (string.IsNullOrWhiteSpace(McpWorkingDir))
+                    McpWorkingDir = Path.GetDirectoryName(dlg.FileName) ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(McpExecutableName))
+                    McpExecutableName = Path.GetFileName(dlg.FileName);
+            }
+        }
+
+        private async Task SaveSelectedMcpServerAsync()
+        {
+            if (SelectedMcpServer == null || IsMcpBusy)
+                return;
+
+            var id = SelectedMcpServer.Id;
+            var profile = new McpServerProfile
+            {
+                Id = id,
+                Name = string.IsNullOrWhiteSpace(McpName) ? "mcp-server" : McpName.Trim(),
+                Description = McpDescription.Trim(),
+                Enabled = McpEnabled,
+                Command = McpCommand.Trim(),
+                Arguments = McpArguments.Trim(),
+                WorkingDir = McpWorkingDir.Trim(),
+                UpdateRepo = McpUpdateRepo.Trim(),
+                AssetPrefix = McpAssetPrefix.Trim(),
+                ExecutableName = McpExecutableName.Trim()
+            };
+
+            IsMcpBusy = true;
+            try
+            {
+                _mcpManager.SaveProfile(profile);
+                if (profile.Enabled && !string.IsNullOrWhiteSpace(profile.Command))
+                {
+                    McpStatusMessage = $"正在保存并重启「{profile.Name}」...";
+                    var outcome = await _mcpManager.StartServerAsync(id);
+                    McpStatusMessage = outcome.Item1
+                        ? $"已保存并启动「{profile.Name}」，共挂载 {outcome.Item3} 个工具。"
+                        : $"已保存配置，但启动失败：{outcome.Item2}";
+                }
+                else
+                {
+                    _mcpManager.StopServer(id);
+                    McpStatusMessage = $"已保存「{profile.Name}」配置。";
+                }
+                RefreshMcpServersList(id);
+            }
+            finally
+            {
+                IsMcpBusy = false;
+            }
+        }
+
+        private void DeleteSelectedMcpServer()
+        {
+            if (SelectedMcpServer == null || IsMcpBusy)
+                return;
+
+            var name = SelectedMcpServer.Name;
+            _mcpManager.DeleteProfile(SelectedMcpServer.Id);
+            RefreshMcpServersList();
+            McpStatusMessage = $"已删除 MCP 服务「{name}」并卸载其工具。";
+        }
+
+        private async Task ToggleSelectedMcpRunAsync()
+        {
+            if (SelectedMcpServer == null || IsMcpBusy)
+                return;
+
+            var id = SelectedMcpServer.Id;
+            var name = SelectedMcpServer.Name;
+            IsMcpBusy = true;
+            try
+            {
+                if (SelectedMcpServer.IsRunning)
+                {
+                    _mcpManager.StopServer(id);
+                    McpStatusMessage = $"已停止 MCP 服务「{name}」。";
+                }
+                else
+                {
+                    McpStatusMessage = $"正在启动「{name}」...";
+                    var outcome = await _mcpManager.StartServerAsync(id);
+                    McpStatusMessage = outcome.Item1
+                        ? $"「{name}」已启动，共挂载 {outcome.Item3} 个工具。"
+                        : $"启动「{name}」失败：{outcome.Item2}";
+                }
+                RefreshMcpServersList(id);
+            }
+            finally
+            {
+                IsMcpBusy = false;
+            }
+        }
+
+        private async Task ReloadSelectedMcpServerAsync()
+        {
+            if (SelectedMcpServer == null || IsMcpBusy)
+                return;
+
+            var id = SelectedMcpServer.Id;
+            var name = SelectedMcpServer.Name;
+            IsMcpBusy = true;
+            try
+            {
+                McpStatusMessage = $"正在热重载「{name}」...";
+                var outcome = await _mcpManager.StartServerAsync(id);
+                McpStatusMessage = outcome.Item1
+                    ? $"「{name}」已热重载，共挂载 {outcome.Item3} 个工具。"
+                    : $"重载「{name}」失败：{outcome.Item2}";
+                RefreshMcpServersList(id);
+            }
+            finally
+            {
+                IsMcpBusy = false;
+            }
+        }
+
+        private async Task UpdateSelectedMcpAsync()
+        {
+            if (SelectedMcpServer == null || IsMcpBusy)
+                return;
+
+            // 先把当前表单中的 UpdateRepo / AssetPrefix 等同步保存
+            var id = SelectedMcpServer.Id;
+            var profile = _mcpManager.GetProfile(id) ?? new McpServerProfile { Id = id };
+            profile.Name = string.IsNullOrWhiteSpace(McpName) ? profile.Name : McpName.Trim();
+            profile.Description = McpDescription.Trim();
+            profile.Enabled = McpEnabled;
+            profile.Command = McpCommand.Trim();
+            profile.Arguments = McpArguments.Trim();
+            profile.WorkingDir = McpWorkingDir.Trim();
+            profile.UpdateRepo = McpUpdateRepo.Trim();
+            profile.AssetPrefix = McpAssetPrefix.Trim();
+            profile.ExecutableName = McpExecutableName.Trim();
+            _mcpManager.SaveProfile(profile);
+
+            IsMcpBusy = true;
+            McpUpdateProgressPercent = 0;
+            try
+            {
+                var progress = new Progress<UpdateProgress>(p =>
+                {
+                    McpUpdateProgressPercent = p.Percent;
+                    McpStatusMessage = p.Message;
+                });
+
+                var outcome = await _mcpManager.UpdateServerFromChannelAsync(id, UpdateMirrorUrl, progress);
+                McpStatusMessage = outcome.Item2;
+                RefreshMcpServersList(id);
+            }
+            finally
+            {
+                IsMcpBusy = false;
+            }
+        }
+
+        private void OpenMcpFolder()
+        {
+            try
+            {
+                Directory.CreateDirectory(_mcpManager.ManagedMcpRootDirectory);
+                Process.Start(new ProcessStartInfo(_mcpManager.ManagedMcpRootDirectory) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                McpStatusMessage = "无法打开 MCP 目录：" + ex.Message;
+            }
+        }
+        #endregion
+
+        #region skills
+        public ObservableCollection<SkillItemViewModel> Skills { get; }
+
+        private SkillItemViewModel _selectedSkill;
+        public SkillItemViewModel SelectedSkill
+        {
+            get => _selectedSkill;
+            set
+            {
+                if (SetProperty(ref _selectedSkill, value, nameof(SelectedSkill)))
+                {
+                    LoadSkillForm(value);
+                    OnPropertyChanged(nameof(HasSelectedSkill));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        public bool HasSelectedSkill => SelectedSkill != null;
+
+        private string _skillName = string.Empty;
+        public string SkillName
+        {
+            get => _skillName;
+            set => SetProperty(ref _skillName, value ?? string.Empty, nameof(SkillName));
+        }
+
+        private string _skillDescription = string.Empty;
+        public string SkillDescription
+        {
+            get => _skillDescription;
+            set => SetProperty(ref _skillDescription, value ?? string.Empty, nameof(SkillDescription));
+        }
+
+        private string _skillContent = string.Empty;
+        public string SkillContent
+        {
+            get => _skillContent;
+            set => SetProperty(ref _skillContent, value ?? string.Empty, nameof(SkillContent));
+        }
+
+        private bool _skillIsEnabled = true;
+        public bool SkillIsEnabled
+        {
+            get => _skillIsEnabled;
+            set => SetProperty(ref _skillIsEnabled, value, nameof(SkillIsEnabled));
+        }
+
+        private string _skillsStatusMessage = "启用的技能（Skills）会在每次对话时自动注入系统提示词，赋予通用 Agent 领域规范。";
+        public string SkillsStatusMessage
+        {
+            get => _skillsStatusMessage;
+            private set => SetProperty(ref _skillsStatusMessage, value ?? string.Empty, nameof(SkillsStatusMessage));
+        }
+
+        public ICommand AddSkillCommand { get; }
+        public ICommand ImportSkillFileCommand { get; }
+        public ICommand AddSiemensSkillTemplateCommand { get; }
+        public ICommand SaveSkillCommand { get; }
+        public ICommand DeleteSkillCommand { get; }
+        public ICommand OpenSkillsFolderCommand { get; }
+
+        private void OnSkillsManagerChanged(object sender, EventArgs e)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null)
+                return;
+            dispatcher.BeginInvoke(new Action(() => RefreshSkillsList()));
+        }
+
+        public void RefreshSkillsList(string selectId = null)
+        {
+            var targetId = selectId ?? SelectedSkill?.Id;
+            var all = _skillManager.GetAll();
+            Skills.Clear();
+            foreach (var s in all)
+            {
+                Skills.Add(new SkillItemViewModel(s, OnSkillItemToggled));
+            }
+
+            var next = !string.IsNullOrWhiteSpace(targetId)
+                ? Skills.FirstOrDefault(x => string.Equals(x.Id, targetId, StringComparison.OrdinalIgnoreCase))
+                : Skills.FirstOrDefault();
+
+            if (!_isLoadingSkillForm)
+            {
+                SelectedSkill = next ?? Skills.FirstOrDefault();
+            }
+        }
+
+        private void OnSkillItemToggled(SkillItemViewModel item)
+        {
+            if (item == null)
+                return;
+            _skillManager.SetEnabled(item.Id, item.IsEnabled);
+            if (SelectedSkill != null && string.Equals(SelectedSkill.Id, item.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                _skillIsEnabled = item.IsEnabled;
+                OnPropertyChanged(nameof(SkillIsEnabled));
+            }
+            SkillsStatusMessage = item.IsEnabled
+                ? $"已启用技能「{item.Name}」，下次发送消息即生效。"
+                : $"已禁用技能「{item.Name}」。";
+        }
+
+        private void LoadSkillForm(SkillItemViewModel item)
+        {
+            _isLoadingSkillForm = true;
+            try
+            {
+                SkillName = item?.Name ?? string.Empty;
+                SkillDescription = item?.Description ?? string.Empty;
+                SkillContent = item?.Content ?? string.Empty;
+                SkillIsEnabled = item?.IsEnabled ?? true;
+            }
+            finally
+            {
+                _isLoadingSkillForm = false;
+            }
+        }
+
+        private void AddNewSkill()
+        {
+            var saved = _skillManager.SaveSkill(new AgentSkill
+            {
+                Name = $"自定义技能 {Skills.Count + 1}",
+                Description = "描述该技能适用的场景与约束",
+                Content = "在这里填写领域规范、代码约定或工作流步骤（支持 Markdown）。",
+                IsEnabled = true
+            });
+            RefreshSkillsList(saved.Id);
+            SkillsStatusMessage = $"已创建技能「{saved.Name}」。";
+        }
+
+        private void AddSiemensSkillTemplate()
+        {
+            var saved = _skillManager.SaveSkill(SkillManager.CreateSiemensTiaTemplateSkill());
+            RefreshSkillsList(saved.Id);
+            SkillsStatusMessage = $"已导入并启用「{saved.Name}」（含 SCL / SIMATIC SD .s7dcl 与 S7-1200/1500 避坑铁律）。";
+        }
+
+        private void ImportSkillFile()
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "导入 Markdown 技能文件",
+                Filter = "Markdown 文件 (*.md)|*.md|所有文件 (*.*)|*.*"
+            };
+            if (dlg.ShowDialog() != true)
+                return;
+
+            try
+            {
+                var imported = _skillManager.ImportMarkdownFile(dlg.FileName);
+                RefreshSkillsList(imported.Id);
+                SkillsStatusMessage = $"已导入技能「{imported.Name}」。";
+            }
+            catch (Exception ex)
+            {
+                SkillsStatusMessage = "导入技能失败：" + ex.Message;
+            }
+        }
+
+        private void SaveSelectedSkill()
+        {
+            if (SelectedSkill == null)
+                return;
+
+            var saved = _skillManager.SaveSkill(new AgentSkill
+            {
+                Id = SelectedSkill.Id,
+                FilePath = SelectedSkill.FilePath,
+                Name = SkillName,
+                Description = SkillDescription,
+                Content = SkillContent,
+                IsEnabled = SkillIsEnabled
+            });
+            RefreshSkillsList(saved.Id);
+            SkillsStatusMessage = $"已保存技能「{saved.Name}」，下次对话立即生效。";
+        }
+
+        private void DeleteSelectedSkill()
+        {
+            if (SelectedSkill == null)
+                return;
+
+            var name = SelectedSkill.Name;
+            _skillManager.DeleteSkill(SelectedSkill.Id);
+            RefreshSkillsList();
+            SkillsStatusMessage = $"已删除技能「{name}」。";
+        }
+
+        private void OpenSkillsFolder()
+        {
+            try
+            {
+                Directory.CreateDirectory(_skillManager.SkillsDirectory);
+                Process.Start(new ProcessStartInfo(_skillManager.SkillsDirectory) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                SkillsStatusMessage = "无法打开技能目录：" + ex.Message;
+            }
+        }
+        #endregion
+
+        #region app update (KAgent 独立软件更新通道)
         private string _updateMirrorUrl = string.Empty;
         public string UpdateMirrorUrl
         {
@@ -404,7 +1233,6 @@ namespace Agent.View.ViewModels
                 if (SetProperty(ref _isUpdating, value, nameof(IsUpdating)))
                 {
                     OnPropertyChanged(nameof(CanUpdateKAgent));
-                    OnPropertyChanged(nameof(CanHotUpdateMcp));
                     CommandManager.InvalidateRequerySuggested();
                 }
             }
@@ -417,7 +1245,7 @@ namespace Agent.View.ViewModels
             private set => SetProperty(ref _updateProgressPercent, value, nameof(UpdateProgressPercent));
         }
 
-        private string _updateStatusMessage = "点击「检查更新」获取 GitHub 最新版本。";
+        private string _updateStatusMessage = "点击「检查更新」获取 KAgent 最新版本（MCP 服务更新已独立至「MCP 服务」页）。";
         public string UpdateStatusMessage
         {
             get => _updateStatusMessage;
@@ -445,12 +1273,10 @@ namespace Agent.View.ViewModels
         }
 
         public bool HasReleaseNotes => !string.IsNullOrWhiteSpace(UpdateReleaseNotes);
-
         public string CurrentKAgentVersionText => _updateService.GetCurrentKAgentVersionText();
-        public string CurrentMcpVersionText => _updateService.GetCurrentMcpVersionText();
-        public string McpRuntimeStatusText => App.CurrentApp?.McpStatusMessage ?? "未运行";
+        public string KAgentUpdateRepoText => AppUpdateService.KAgentRepo;
 
-        public bool HasAvailableUpdate => _lastUpdateCheck != null && _lastUpdateCheck.HasAnyUpdate;
+        public bool HasAvailableUpdate => _lastUpdateCheck != null && _lastUpdateCheck.HasKAgentUpdate;
 
         public string UpdateBadgeText =>
             HasAvailableUpdate && !string.IsNullOrWhiteSpace(_lastUpdateCheck.LatestTag)
@@ -462,40 +1288,13 @@ namespace Agent.View.ViewModels
             _lastUpdateCheck != null &&
             _lastUpdateCheck.HasKAgentUpdate;
 
-        public bool CanHotUpdateMcp =>
-            !IsUpdating &&
-            _lastUpdateCheck != null &&
-            _lastUpdateCheck.Success &&
-            !string.IsNullOrWhiteSpace(_lastUpdateCheck.McpDownloadUrl);
-
-        public string McpUpdateButtonText
-        {
-            get
-            {
-                if (_lastUpdateCheck == null || _lastUpdateCheck.IsMcpInstalled)
-                    return "热更新 MCP（免重启）";
-                return "在线安装 MCP（免重启）";
-            }
-        }
-
-        public string KAgentUpdateButtonText
-        {
-            get
-            {
-                if (_lastUpdateCheck != null && _lastUpdateCheck.HasKAgentUpdate)
-                {
-                    return _lastUpdateCheck.IsMcpInstalled && _lastUpdateCheck.HasMcpUpdate
-                        ? $"更新 KAgent + MCP ({_lastUpdateCheck.LatestTag}) 并重启"
-                        : $"更新 KAgent ({_lastUpdateCheck.LatestTag}) 并重启";
-                }
-                return "更新 KAgent 并重启";
-            }
-        }
+        public string KAgentUpdateButtonText =>
+            _lastUpdateCheck != null && _lastUpdateCheck.HasKAgentUpdate
+                ? $"更新 KAgent ({_lastUpdateCheck.LatestTag}) 并重启"
+                : "更新 KAgent 并重启";
 
         public ICommand CheckUpdateCommand { get; }
-        public ICommand HotUpdateMcpCommand { get; }
         public ICommand UpdateKAgentCommand { get; }
-        public ICommand ReloadMcpCommand { get; }
         public ICommand OpenReleasesPageCommand { get; }
 
         public void TriggerSilentUpdateCheck()
@@ -522,27 +1321,13 @@ namespace Agent.View.ViewModels
             });
         }
 
-        private void OnAppMcpStateChanged(object sender, EventArgs e)
-        {
-            var dispatcher = Application.Current?.Dispatcher;
-            if (dispatcher == null)
-                return;
-
-            dispatcher.BeginInvoke(new Action(RefreshVersionInfo));
-        }
-
         private void RefreshVersionInfo()
         {
             OnPropertyChanged(nameof(CurrentKAgentVersionText));
-            OnPropertyChanged(nameof(CurrentMcpVersionText));
-            OnPropertyChanged(nameof(McpRuntimeStatusText));
-
             if (_lastUpdateCheck != null && _lastUpdateCheck.Success)
             {
                 _lastUpdateCheck.CurrentKAgentVersion = _updateService.GetCurrentKAgentVersion();
-                _lastUpdateCheck.CurrentMcpVersion = _updateService.GetCurrentMcpVersion();
             }
-
             NotifyUpdateStateChanged();
         }
 
@@ -551,8 +1336,6 @@ namespace Agent.View.ViewModels
             OnPropertyChanged(nameof(HasAvailableUpdate));
             OnPropertyChanged(nameof(UpdateBadgeText));
             OnPropertyChanged(nameof(CanUpdateKAgent));
-            OnPropertyChanged(nameof(CanHotUpdateMcp));
-            OnPropertyChanged(nameof(McpUpdateButtonText));
             OnPropertyChanged(nameof(KAgentUpdateButtonText));
             CommandManager.InvalidateRequerySuggested();
         }
@@ -576,7 +1359,7 @@ namespace Agent.View.ViewModels
             if (!silent)
             {
                 PersistUpdateMirrorUrl();
-                UpdateStatusMessage = "正在连接 GitHub 检查最新版本...";
+                UpdateStatusMessage = "正在检查 KAgent 最新版本...";
             }
 
             IsCheckingUpdate = true;
@@ -600,61 +1383,19 @@ namespace Agent.View.ViewModels
                 LatestVersionText = result.LatestTag + dateSuffix;
                 UpdateReleaseNotes = result.ReleaseNotes;
 
-                if (result.HasKAgentUpdate && result.IsMcpInstalled && result.HasMcpUpdate)
-                {
-                    UpdateStatusMessage = $"发现新版本 {result.LatestTag}（KAgent 与 Siemens.McpServer 均可更新）。";
-                }
-                else if (result.HasKAgentUpdate)
+                if (result.HasKAgentUpdate)
                 {
                     UpdateStatusMessage = $"发现 KAgent 新版本 {result.LatestTag}，点击下方按钮一键更新并重启。";
                 }
-                else if (result.IsMcpInstalled && result.HasMcpUpdate)
-                {
-                    UpdateStatusMessage = $"发现 Siemens.McpServer 新版本 {result.LatestTag}，支持免重启热更新！";
-                }
-                else if (!result.IsMcpInstalled && !string.IsNullOrWhiteSpace(result.McpDownloadUrl))
-                {
-                    UpdateStatusMessage = $"KAgent 已是最新版本（{result.LatestTag}）；如需接入西门子 TIA，可一键在线安装 MCP。";
-                }
                 else
                 {
-                    UpdateStatusMessage = $"当前已是最新版本（{result.LatestTag}）。";
+                    UpdateStatusMessage = $"KAgent 已是最新版本（{result.LatestTag}）。";
                 }
             }
             finally
             {
                 IsCheckingUpdate = false;
                 RefreshVersionInfo();
-            }
-        }
-
-        private async Task HotUpdateMcpAsync()
-        {
-            if (_lastUpdateCheck == null || IsUpdating)
-                return;
-
-            PersistUpdateMirrorUrl();
-            IsUpdating = true;
-            UpdateProgressPercent = 0;
-            try
-            {
-                var progress = new Progress<UpdateProgress>(p =>
-                {
-                    UpdateProgressPercent = p.Percent;
-                    UpdateStatusMessage = p.Message;
-                });
-
-                var outcome = await _updateService.HotUpdateMcpAsync(
-                    _lastUpdateCheck,
-                    UpdateMirrorUrl,
-                    progress);
-
-                UpdateStatusMessage = outcome.Message;
-                RefreshVersionInfo();
-            }
-            finally
-            {
-                IsUpdating = false;
             }
         }
 
@@ -674,10 +1415,8 @@ namespace Agent.View.ViewModels
                     UpdateStatusMessage = p.Message;
                 });
 
-                var alsoUpdateMcp = _lastUpdateCheck.IsMcpInstalled && _lastUpdateCheck.HasMcpUpdate;
                 var outcome = await _updateService.ApplyKAgentUpdateAndRestartAsync(
                     _lastUpdateCheck,
-                    alsoUpdateMcp,
                     UpdateMirrorUrl,
                     progress);
 
@@ -694,34 +1433,11 @@ namespace Agent.View.ViewModels
             }
         }
 
-        private async Task ReloadMcpAsync()
-        {
-            if (IsUpdating || App.CurrentApp == null)
-                return;
-
-            IsUpdating = true;
-            UpdateProgressPercent = 30;
-            UpdateStatusMessage = "正在重新加载 Siemens.McpServer...";
-            try
-            {
-                var count = await App.CurrentApp.ReloadSiemensMcpAsync();
-                UpdateProgressPercent = 100;
-                UpdateStatusMessage = count > 0
-                    ? $"Siemens.McpServer 已热重载，当前已挂载 {count} 个工具。"
-                    : (App.CurrentApp.McpStatusMessage ?? "未检测到 Siemens.McpServer.exe。");
-                RefreshVersionInfo();
-            }
-            finally
-            {
-                IsUpdating = false;
-            }
-        }
-
         private void OpenReleasesPage()
         {
             var url = !string.IsNullOrWhiteSpace(_lastUpdateCheck?.ReleaseUrl)
                 ? _lastUpdateCheck.ReleaseUrl
-                : AppUpdateService.ReleasesPageUrl;
+                : AppUpdateService.KAgentReleasesPageUrl;
             try
             {
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -997,6 +1713,7 @@ namespace Agent.View.ViewModels
                 TimeOutSeconds = 120,
                 ApprovalMode = _approvalMode.ToString(),
                 UpdateMirrorUrl = (_updateMirrorUrl ?? string.Empty).Trim(),
+                DisabledTools = _toolRegistry.GetDisabledToolNames().ToList(),
                 ActiveProviderId = active.Id ?? string.Empty,
                 Providers = Providers.Select(p => new AiProviderProfileSetting
                 {

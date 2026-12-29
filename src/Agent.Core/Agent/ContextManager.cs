@@ -34,6 +34,9 @@ namespace Agent.Core.Agent
         public int FoldToolResultThresholdChars { get; set; } = 1200;  // 旧工具结果超过多少字符才折叠
         public int FoldToolResultPreviewChars { get; set; } = 300;     // 折叠后保留开头多少字符
 
+        /// <summary>可选：动态附加系统提示词提供器（例如已启用的 Skills 技能）。</summary>
+        public Func<string> AdditionalSystemPromptProvider { get; set; }
+
         private AgentMessage PrepareMessageForRequest(AgentMessage msg, int index, int totalCount)
         {
             if (msg == null || msg.Role != AgentRole.Tool)
@@ -279,6 +282,20 @@ namespace Agent.Core.Agent
             else
             {
                 sb.AppendLine("- 当前工作区：未绑定（调用文件工具请使用绝对路径）");
+            }
+
+            try
+            {
+                var extra = AdditionalSystemPromptProvider?.Invoke();
+                if (!string.IsNullOrWhiteSpace(extra))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine(extra.Trim());
+                }
+            }
+            catch
+            {
+                // 忽略附加提示词加载失败
             }
 
             return sb.ToString();

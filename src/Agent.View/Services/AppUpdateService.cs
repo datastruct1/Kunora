@@ -21,6 +21,9 @@ namespace Agent.View.Services
         public string Message { get; set; } = string.Empty;
     }
 
+    /// <summary>
+    /// KAgent 本体软件更新检查结果（独立于 MCP 通道）。
+    /// </summary>
     public sealed class UpdateCheckResult
     {
         public bool Success { get; set; }
@@ -37,14 +40,7 @@ namespace Agent.View.Services
         public string KAgentDownloadUrl { get; set; } = string.Empty;
         public long KAgentAssetSize { get; set; }
 
-        public string McpAssetName { get; set; } = string.Empty;
-        public string McpDownloadUrl { get; set; } = string.Empty;
-        public long McpAssetSize { get; set; }
-
         public Version CurrentKAgentVersion { get; set; }
-        public Version CurrentMcpVersion { get; set; }
-
-        public bool IsMcpInstalled => CurrentMcpVersion != null;
 
         public bool HasKAgentUpdate =>
             Success &&
@@ -52,34 +48,45 @@ namespace Agent.View.Services
             CurrentKAgentVersion != null &&
             !string.IsNullOrWhiteSpace(KAgentDownloadUrl) &&
             LatestVersion > CurrentKAgentVersion;
-
-        public bool HasMcpUpdate =>
-            Success &&
-            LatestVersion != null &&
-            !string.IsNullOrWhiteSpace(McpDownloadUrl) &&
-            (CurrentMcpVersion == null || LatestVersion > CurrentMcpVersion);
-
-        public bool HasAnyUpdate => HasKAgentUpdate || (IsMcpInstalled && HasMcpUpdate);
-    }
-
-    public sealed class McpHotUpdateOutcome
-    {
-        public bool Success { get; set; }
-        public string Message { get; set; } = string.Empty;
-        public int ToolCount { get; set; }
     }
 
     /// <summary>
-    /// 基于 GitHub Releases 的应用内热更新服务：
-    /// 1) 支持 Siemens.McpServer 免重启热替换；
-    /// 2) 支持 KAgent（可连带 MCP）一键下载解压并自动重启覆盖更新。
+    /// 单个 MCP 服务的独立 GitHub Release 通道检查结果。
+    /// </summary>
+    public sealed class McpRepoUpdateCheckResult
+    {
+        public bool Success { get; set; }
+        public string ErrorMessage { get; set; } = string.Empty;
+        public string Repo { get; set; } = string.Empty;
+        public string LatestTag { get; set; } = string.Empty;
+        public Version LatestVersion { get; set; }
+        public Version CurrentVersion { get; set; }
+        public string AssetName { get; set; } = string.Empty;
+        public string DownloadUrl { get; set; } = string.Empty;
+        public long AssetSize { get; set; }
+        public string ReleaseNotes { get; set; } = string.Empty;
+        public string ReleaseUrl { get; set; } = string.Empty;
+        public DateTime? PublishedAt { get; set; }
+
+        public bool IsInstalled => CurrentVersion != null;
+
+        public bool HasUpdate =>
+            Success &&
+            LatestVersion != null &&
+            !string.IsNullOrWhiteSpace(DownloadUrl) &&
+            (CurrentVersion == null || LatestVersion > CurrentVersion);
+    }
+
+    /// <summary>
+    /// 双通道分离更新服务：
+    /// - KAgent 软件更新通道：仅跟踪 datastruct1/PortalAgent 的 KAgent-*.zip；
+    /// - MCP 服务更新通道：按每个 MCP 服务自身的 GitHub 仓库独立检查与免重启热替换。
     /// </summary>
     public sealed class AppUpdateService
     {
-        public const string RepoOwner = "datastruct1";
-        public const string RepoName = "PortalAgent";
-        public const string LatestReleaseApiUrl = "https://api.github.com/repos/datastruct1/PortalAgent/releases/latest";
-        public const string ReleasesPageUrl = "https://github.com/datastruct1/PortalAgent/releases";
+        public const string KAgentRepo = "datastruct1/PortalAgent";
+        public const string KAgentLatestReleaseApiUrl = "https://api.github.com/repos/datastruct1/PortalAgent/releases/latest";
+        public const string KAgentReleasesPageUrl = "https://github.com/datastruct1/PortalAgent/releases";
 
         private static readonly HttpClient Http = CreateHttpClient();
 
@@ -99,7 +106,7 @@ namespace Agent.View.Services
             {
                 Timeout = TimeSpan.FromMinutes(10)
             };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("KAgent-Updater/1.0");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("KAgent-Updater/1.1");
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return client;
         }
@@ -116,18 +123,14 @@ namespace Agent.View.Services
             return FormatVersion(GetCurrentKAgentVersion());
         }
 
-        public Version GetCurrentMcpVersion(string mcpExePath = null)
+        public Version GetExecutableVersion(string exePath)
         {
-            var path = string.IsNullOrWhiteSpace(mcpExePath)
-                ? App.FindSiemensMcpServerExe()
-                : mcpExePath;
-
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
                 return null;
 
             try
             {
-                var fvi = FileVersionInfo.GetVersionInfo(path);
+                var fvi = FileVersionInfo.GetVersionInfo(exePath);
                 var raw = !string.IsNullOrWhiteSpace(fvi.FileVersion)
                     ? fvi.FileVersion
                     : fvi.ProductVersion;
@@ -139,31 +142,27 @@ namespace Agent.View.Services
             }
         }
 
-        public string GetCurrentMcpVersionText(string mcpExePath = null)
-        {
-            var v = GetCurrentMcpVersion(mcpExePath);
-            return v == null ? "未安装" : FormatVersion(v);
-        }
-
+        /// <summary>
+        /// 仅检查 KAgent 本体更新通道（datastruct1/PortalAgent）。
+        /// </summary>
         public async Task<UpdateCheckResult> CheckForUpdatesAsync(
             CancellationToken cancellationToken = default(CancellationToken))
         {
             var result = new UpdateCheckResult
             {
-                CurrentKAgentVersion = GetCurrentKAgentVersion(),
-                CurrentMcpVersion = GetCurrentMcpVersion()
+                CurrentKAgentVersion = GetCurrentKAgentVersion()
             };
 
             try
             {
-                using (var req = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl))
+                using (var req = new HttpRequestMessage(HttpMethod.Get, KAgentLatestReleaseApiUrl))
                 using (var resp = await Http.SendAsync(req, cancellationToken).ConfigureAwait(false))
                 {
                     var body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                     if (!resp.IsSuccessStatusCode)
                     {
                         result.Success = false;
-                        result.ErrorMessage = $"检查更新失败（HTTP {(int)resp.StatusCode}）：{TrimShort(body, 160)}";
+                        result.ErrorMessage = $"检查 KAgent 更新失败（HTTP {(int)resp.StatusCode}）：{TrimShort(body, 160)}";
                         return result;
                     }
 
@@ -181,7 +180,7 @@ namespace Agent.View.Services
                     result.LatestVersion = parsedVersion;
                     result.ReleaseTitle = (string)json["name"] ?? tag;
                     result.ReleaseNotes = ((string)json["body"] ?? string.Empty).Trim();
-                    result.ReleaseUrl = (string)json["html_url"] ?? ReleasesPageUrl;
+                    result.ReleaseUrl = (string)json["html_url"] ?? KAgentReleasesPageUrl;
 
                     var publishedRaw = (string)json["published_at"];
                     DateTime publishedDt;
@@ -206,13 +205,7 @@ namespace Agent.View.Services
                                 result.KAgentAssetName = name;
                                 result.KAgentDownloadUrl = url;
                                 result.KAgentAssetSize = size;
-                            }
-                            else if (name.StartsWith("Siemens.McpServer-", StringComparison.OrdinalIgnoreCase) &&
-                                     name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                            {
-                                result.McpAssetName = name;
-                                result.McpDownloadUrl = url;
-                                result.McpAssetSize = size;
+                                break;
                             }
                         }
                     }
@@ -230,119 +223,16 @@ namespace Agent.View.Services
             catch (Exception ex)
             {
                 result.Success = false;
-                result.ErrorMessage = "无法连接 GitHub 检查更新：" + ex.Message;
+                result.ErrorMessage = "无法连接 GitHub 检查 KAgent 更新：" + ex.Message;
                 return result;
             }
         }
 
         /// <summary>
-        /// 免重启热更新（或首次在线安装）Siemens.McpServer，并立刻重新挂载 MCP 工具。
-        /// </summary>
-        public async Task<McpHotUpdateOutcome> HotUpdateMcpAsync(
-            UpdateCheckResult release,
-            string mirrorPrefix = null,
-            IProgress<UpdateProgress> progress = null,
-            CancellationToken cancellationToken = default(CancellationToken))
-        {
-            if (release == null || string.IsNullOrWhiteSpace(release.McpDownloadUrl))
-            {
-                return new McpHotUpdateOutcome
-                {
-                    Success = false,
-                    Message = "最新 Release 中未找到 Siemens.McpServer 安装包。"
-                };
-            }
-
-            var workRoot = Path.Combine(Path.GetTempPath(), "KAgentUpdate", "mcp_" + Guid.NewGuid().ToString("N").Substring(0, 8));
-            Directory.CreateDirectory(workRoot);
-
-            try
-            {
-                var zipPath = Path.Combine(workRoot, "siemens_mcp.zip");
-                var extractDir = Path.Combine(workRoot, "extract");
-
-                await DownloadFileAsync(
-                    release.McpDownloadUrl,
-                    zipPath,
-                    mirrorPrefix,
-                    release.McpAssetName,
-                    release.McpAssetSize,
-                    0,
-                    70,
-                    progress,
-                    cancellationToken).ConfigureAwait(false);
-
-                progress?.Report(new UpdateProgress { Percent = 75, Message = "正在解压 Siemens.McpServer..." });
-                ZipFile.ExtractToDirectory(zipPath, extractDir);
-
-                var payloadDir = FindPayloadDirectory(extractDir, "Siemens.McpServer.exe");
-                if (string.IsNullOrEmpty(payloadDir))
-                {
-                    return new McpHotUpdateOutcome
-                    {
-                        Success = false,
-                        Message = "压缩包内未找到 Siemens.McpServer.exe。"
-                    };
-                }
-
-                var existingExe = App.FindSiemensMcpServerExe();
-                var targetDir = !string.IsNullOrWhiteSpace(existingExe) && File.Exists(existingExe)
-                    ? Path.GetDirectoryName(existingExe)
-                    : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mcp");
-
-                progress?.Report(new UpdateProgress { Percent = 82, Message = "正在停止旧版 MCP 服务..." });
-                var app = App.CurrentApp;
-                if (app != null)
-                {
-                    app.StopSiemensMcp();
-                }
-
-                await Task.Delay(350, cancellationToken).ConfigureAwait(false);
-
-                progress?.Report(new UpdateProgress { Percent = 88, Message = "正在热替换 MCP 程序文件..." });
-                CopyDirectoryWithRetry(payloadDir, targetDir, skipLockedSharedDlls: true);
-
-                progress?.Report(new UpdateProgress { Percent = 94, Message = "正在重新启动并挂载 MCP 工具..." });
-                var toolCount = 0;
-                if (app != null)
-                {
-                    toolCount = await app.ReloadSiemensMcpAsync().ConfigureAwait(false);
-                }
-
-                progress?.Report(new UpdateProgress { Percent = 100, Message = "Siemens.McpServer 热更新完成" });
-                return new McpHotUpdateOutcome
-                {
-                    Success = true,
-                    ToolCount = toolCount,
-                    Message = toolCount > 0
-                        ? $"Siemens.McpServer 已热更新至 {release.LatestTag}（免重启，已重新挂载 {toolCount} 个工具）。"
-                        : $"Siemens.McpServer 已更新至 {release.LatestTag}（已写入 {targetDir}）。"
-                };
-            }
-            catch (OperationCanceledException)
-            {
-                return new McpHotUpdateOutcome { Success = false, Message = "已取消热更新。" };
-            }
-            catch (Exception ex)
-            {
-                return new McpHotUpdateOutcome
-                {
-                    Success = false,
-                    Message = "Siemens.McpServer 热更新失败：" + ex.Message
-                };
-            }
-            finally
-            {
-                TryDeleteDirectory(workRoot);
-            }
-        }
-
-        /// <summary>
-        /// 下载 KAgent（以及可选的 Siemens.McpServer）最新版，启动外部覆盖脚本并重启应用。
+        /// 仅更新 KAgent 本体并自动重启（不耦合任何 MCP 服务）。
         /// </summary>
         public async Task<Tuple<bool, string>> ApplyKAgentUpdateAndRestartAsync(
             UpdateCheckResult release,
-            bool alsoUpdateMcp,
             string mirrorPrefix = null,
             IProgress<UpdateProgress> progress = null,
             CancellationToken cancellationToken = default(CancellationToken))
@@ -360,7 +250,6 @@ namespace Agent.View.Services
             {
                 var kagentZip = Path.Combine(updateRoot, "kagent.zip");
                 var kagentExtract = Path.Combine(updateRoot, "kagent_extract");
-                var kagentMaxPct = alsoUpdateMcp && !string.IsNullOrWhiteSpace(release.McpDownloadUrl) ? 65.0 : 85.0;
 
                 await DownloadFileAsync(
                     release.KAgentDownloadUrl,
@@ -369,11 +258,11 @@ namespace Agent.View.Services
                     release.KAgentAssetName,
                     release.KAgentAssetSize,
                     0,
-                    kagentMaxPct,
+                    82,
                     progress,
                     cancellationToken).ConfigureAwait(false);
 
-                progress?.Report(new UpdateProgress { Percent = kagentMaxPct + 3, Message = "正在解压 KAgent 更新包..." });
+                progress?.Report(new UpdateProgress { Percent = 88, Message = "正在解压 KAgent 更新包..." });
                 ZipFile.ExtractToDirectory(kagentZip, kagentExtract);
 
                 var kagentPayload = FindPayloadDirectory(kagentExtract, "Agent.View.exe");
@@ -384,33 +273,7 @@ namespace Agent.View.Services
 
                 CopyDirectoryWithRetry(kagentPayload, stageDir);
 
-                if (alsoUpdateMcp && !string.IsNullOrWhiteSpace(release.McpDownloadUrl))
-                {
-                    var mcpZip = Path.Combine(updateRoot, "mcp.zip");
-                    var mcpExtract = Path.Combine(updateRoot, "mcp_extract");
-
-                    await DownloadFileAsync(
-                        release.McpDownloadUrl,
-                        mcpZip,
-                        mirrorPrefix,
-                        release.McpAssetName,
-                        release.McpAssetSize,
-                        kagentMaxPct + 5,
-                        92,
-                        progress,
-                        cancellationToken).ConfigureAwait(false);
-
-                    progress?.Report(new UpdateProgress { Percent = 94, Message = "正在合并 Siemens.McpServer..." });
-                    ZipFile.ExtractToDirectory(mcpZip, mcpExtract);
-
-                    var mcpPayload = FindPayloadDirectory(mcpExtract, "Siemens.McpServer.exe");
-                    if (!string.IsNullOrEmpty(mcpPayload))
-                    {
-                        CopyDirectoryWithRetry(mcpPayload, stageDir);
-                    }
-                }
-
-                progress?.Report(new UpdateProgress { Percent = 97, Message = "准备重启并应用更新..." });
+                progress?.Report(new UpdateProgress { Percent = 96, Message = "准备重启并应用 KAgent 更新..." });
 
                 var targetDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
                 var exeName = Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName);
@@ -419,8 +282,8 @@ namespace Agent.View.Services
 
                 WriteUpdaterScript(scriptPath);
 
-                // 先停止 MCP 子进程，避免覆盖时文件被锁
-                try { App.CurrentApp?.StopSiemensMcp(); } catch { }
+                // 优雅关闭全部 MCP 子进程，防止覆盖时产生句柄占用
+                try { App.CurrentApp?.StopAllMcpServers(); } catch { }
 
                 var psi = new ProcessStartInfo
                 {
@@ -462,7 +325,181 @@ namespace Agent.View.Services
             catch (Exception ex)
             {
                 TryDeleteDirectory(updateRoot);
-                return Tuple.Create(false, "更新失败：" + ex.Message);
+                return Tuple.Create(false, "KAgent 更新失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// MCP 独立通道：按指定 GitHub 仓库（owner/repo）检查最新 Release。
+        /// </summary>
+        public async Task<McpRepoUpdateCheckResult> CheckMcpRepoUpdateAsync(
+            string repo,
+            string assetPrefix,
+            string currentExePath,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var cleanedRepo = (repo ?? string.Empty).Trim().Trim('/');
+            var result = new McpRepoUpdateCheckResult
+            {
+                Repo = cleanedRepo,
+                CurrentVersion = GetExecutableVersion(currentExePath)
+            };
+
+            if (string.IsNullOrWhiteSpace(cleanedRepo) || !cleanedRepo.Contains("/"))
+            {
+                result.Success = false;
+                result.ErrorMessage = "未配置有效的 GitHub 更新仓库（格式应为 owner/repo）。";
+                return result;
+            }
+
+            var apiUrl = $"https://api.github.com/repos/{cleanedRepo}/releases/latest";
+            try
+            {
+                using (var req = new HttpRequestMessage(HttpMethod.Get, apiUrl))
+                using (var resp = await Http.SendAsync(req, cancellationToken).ConfigureAwait(false))
+                {
+                    var body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        result.Success = false;
+                        result.ErrorMessage = $"检查 {cleanedRepo} 更新失败（HTTP {(int)resp.StatusCode}）：{TrimShort(body, 140)}";
+                        return result;
+                    }
+
+                    var json = JObject.Parse(body);
+                    var tag = (string)json["tag_name"] ?? string.Empty;
+                    var parsedVersion = ParseVersion(tag);
+                    if (parsedVersion == null)
+                    {
+                        result.Success = false;
+                        result.ErrorMessage = $"无法解析版本号：{tag}";
+                        return result;
+                    }
+
+                    result.LatestTag = tag;
+                    result.LatestVersion = parsedVersion;
+                    result.ReleaseNotes = ((string)json["body"] ?? string.Empty).Trim();
+                    result.ReleaseUrl = (string)json["html_url"] ?? $"https://github.com/{cleanedRepo}/releases";
+
+                    var publishedRaw = (string)json["published_at"];
+                    DateTime publishedDt;
+                    if (!string.IsNullOrWhiteSpace(publishedRaw) &&
+                        DateTime.TryParse(publishedRaw, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out publishedDt))
+                    {
+                        result.PublishedAt = publishedDt.ToLocalTime();
+                    }
+
+                    var assets = (json["assets"] as JArray)?.OfType<JObject>().ToList() ?? new System.Collections.Generic.List<JObject>();
+                    JObject matched = null;
+
+                    if (!string.IsNullOrWhiteSpace(assetPrefix))
+                    {
+                        matched = assets.FirstOrDefault(a =>
+                        {
+                            var n = (string)a["name"] ?? string.Empty;
+                            return n.StartsWith(assetPrefix.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                                   n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+                        });
+                    }
+                    if (matched == null)
+                    {
+                        matched = assets.FirstOrDefault(a =>
+                            ((string)a["name"] ?? string.Empty).EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+                    }
+
+                    if (matched != null)
+                    {
+                        result.AssetName = (string)matched["name"] ?? string.Empty;
+                        result.DownloadUrl = (string)matched["browser_download_url"] ?? string.Empty;
+                        result.AssetSize = matched["size"]?.Value<long>() ?? 0L;
+                    }
+
+                    result.Success = true;
+                    return result;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                result.Success = false;
+                result.ErrorMessage = "已取消检查 MCP 更新。";
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.ErrorMessage = $"无法连接 {cleanedRepo} 检查更新：{ex.Message}";
+                return result;
+            }
+        }
+
+        /// <summary>
+        /// 下载并解压 MCP 压缩包到目标目录（自动跳过内容一致的公共 DLL，避免主程序句柄冲突）。
+        /// </summary>
+        public async Task<Tuple<bool, string, string>> DownloadAndExtractMcpPackageAsync(
+            McpRepoUpdateCheckResult release,
+            string targetDir,
+            string executableName,
+            string mirrorPrefix = null,
+            IProgress<UpdateProgress> progress = null,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (release == null || string.IsNullOrWhiteSpace(release.DownloadUrl))
+                return Tuple.Create(false, "Release 中未找到可下载的 .zip 安装包。", string.Empty);
+
+            var workRoot = Path.Combine(Path.GetTempPath(), "KAgentUpdate", "mcp_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(workRoot);
+
+            try
+            {
+                var zipPath = Path.Combine(workRoot, "mcp_pkg.zip");
+                var extractDir = Path.Combine(workRoot, "extract");
+
+                await DownloadFileAsync(
+                    release.DownloadUrl,
+                    zipPath,
+                    mirrorPrefix,
+                    release.AssetName,
+                    release.AssetSize,
+                    0,
+                    75,
+                    progress,
+                    cancellationToken).ConfigureAwait(false);
+
+                progress?.Report(new UpdateProgress { Percent = 80, Message = "正在解压 MCP 服务包..." });
+                ZipFile.ExtractToDirectory(zipPath, extractDir);
+
+                var payloadDir = !string.IsNullOrWhiteSpace(executableName)
+                    ? FindPayloadDirectory(extractDir, executableName)
+                    : null;
+                if (string.IsNullOrEmpty(payloadDir))
+                {
+                    var anyExe = Directory.GetFiles(extractDir, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
+                    payloadDir = !string.IsNullOrEmpty(anyExe) ? Path.GetDirectoryName(anyExe) : extractDir;
+                    if (string.IsNullOrWhiteSpace(executableName) && !string.IsNullOrEmpty(anyExe))
+                        executableName = Path.GetFileName(anyExe);
+                }
+
+                progress?.Report(new UpdateProgress { Percent = 90, Message = "正在写入 MCP 文件..." });
+                CopyDirectoryWithRetry(payloadDir, targetDir, skipLockedSharedDlls: true);
+
+                var resolvedExe = !string.IsNullOrWhiteSpace(executableName)
+                    ? Path.Combine(targetDir, executableName)
+                    : Directory.GetFiles(targetDir, "*.exe", SearchOption.TopDirectoryOnly).FirstOrDefault() ?? string.Empty;
+
+                progress?.Report(new UpdateProgress { Percent = 100, Message = "MCP 文件更新完成" });
+                return Tuple.Create(true, $"已安装 {release.LatestTag}", resolvedExe);
+            }
+            catch (OperationCanceledException)
+            {
+                return Tuple.Create(false, "已取消下载。", string.Empty);
+            }
+            catch (Exception ex)
+            {
+                return Tuple.Create(false, "下载或解压 MCP 安装包失败：" + ex.Message, string.Empty);
+            }
+            finally
+            {
+                TryDeleteDirectory(workRoot);
             }
         }
 
@@ -566,11 +603,8 @@ namespace Agent.View.Services
                 if (!string.IsNullOrEmpty(destDir))
                     Directory.CreateDirectory(destDir);
 
-                // 目标文件已存在且内容完全一致时直接跳过，避免覆盖 KAgent 正在占用的公共 DLL（如 Newtonsoft.Json.dll）
                 if (File.Exists(dest) && FilesAreIdentical(file, dest))
-                {
                     continue;
-                }
 
                 Exception lastErr = null;
                 var copied = false;
@@ -664,18 +698,14 @@ namespace Agent.View.Services
 
 $ErrorActionPreference = 'SilentlyContinue'
 
-# 等待主进程退出（最多 20 秒）
 for ($i = 0; $i -lt 40; $i++) {
     $proc = Get-Process -Id $AppPid -ErrorAction SilentlyContinue
     if (-not $proc) { break }
     Start-Sleep -Milliseconds 500
 }
 
-# 额外给 WebView2 与子进程一点释放文件锁的时间
 Start-Sleep -Milliseconds 700
 
-# 增量覆盖复制（保留目标目录中 WebView2 缓存等无关文件）
-$copied = $false
 for ($attempt = 0; $attempt -lt 15; $attempt++) {
     $allOk = $true
     $files = Get-ChildItem -LiteralPath $SourceDir -Recurse -File
@@ -692,10 +722,7 @@ for ($attempt = 0; $attempt -lt 15; $attempt++) {
             $allOk = $false
         }
     }
-    if ($allOk) {
-        $copied = $true
-        break
-    }
+    if ($allOk) { break }
     Start-Sleep -Milliseconds 500
 }
 
@@ -709,7 +736,6 @@ if ($CleanupDir -and (Test-Path -LiteralPath $CleanupDir)) {
     Remove-Item -LiteralPath $CleanupDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 ";
-            // 使用 UTF-8 with BOM，确保 Windows PowerShell 5.1 正确解析中文路径与注释
             File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         }
 
@@ -742,10 +768,7 @@ if ($CleanupDir -and (Test-Path -LiteralPath $CleanupDir)) {
             if (v == null)
                 return new Version(0, 0, 0);
 
-            var major = Math.Max(0, v.Major);
-            var minor = Math.Max(0, v.Minor);
-            var build = Math.Max(0, v.Build);
-            return new Version(major, minor, build);
+            return new Version(Math.Max(0, v.Major), Math.Max(0, v.Minor), Math.Max(0, v.Build));
         }
 
         public static string FormatVersion(Version v)
