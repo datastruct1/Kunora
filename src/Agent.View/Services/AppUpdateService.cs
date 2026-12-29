@@ -84,9 +84,9 @@ namespace Agent.View.Services
     /// </summary>
     public sealed class AppUpdateService
     {
-        public const string KAgentRepo = "datastruct1/PortalAgent";
-        public const string KAgentLatestReleaseApiUrl = "https://api.github.com/repos/datastruct1/PortalAgent/releases/latest";
-        public const string KAgentReleasesPageUrl = "https://github.com/datastruct1/PortalAgent/releases";
+        public const string KAgentRepo = "datastruct1/Kunora";
+        public const string KAgentLatestReleaseApiUrl = "https://api.github.com/repos/datastruct1/Kunora/releases/latest";
+        public const string KAgentReleasesPageUrl = "https://github.com/datastruct1/Kunora/releases";
 
         private static readonly HttpClient Http = CreateHttpClient();
 
@@ -199,7 +199,8 @@ namespace Agent.View.Services
                             var url = (string)token["browser_download_url"] ?? string.Empty;
                             var size = token["size"]?.Value<long>() ?? 0L;
 
-                            if (name.StartsWith("KAgent-", StringComparison.OrdinalIgnoreCase) &&
+                            if ((name.StartsWith("Kunora-", StringComparison.OrdinalIgnoreCase) ||
+                                 name.StartsWith("KAgent-", StringComparison.OrdinalIgnoreCase)) &&
                                 name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                             {
                                 result.KAgentAssetName = name;

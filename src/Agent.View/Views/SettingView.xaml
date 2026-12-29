@@ -2090,7 +2090,7 @@
                             FontWeight="SemiBold"
                             Foreground="{DynamicResource TextPrimaryBrush}"/>
                         <TextBlock
-                            Text="KUNO · UNIVERSAL DESKTOP AI AGENT WORKBENCH"
+                            Text="KUNORA · UNIVERSAL DESKTOP AI AGENT WORKBENCH"
                             FontFamily="{DynamicResource FontFamilyMono}"
                             FontSize="{DynamicResource FontSizeCaption}"
                             Foreground="{DynamicResource AccentTextBrush}"
