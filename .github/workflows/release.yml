@@ -1,0 +1,157 @@
+name: Build and Release Kunora
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.1.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag & version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ inputs.tag }}".Trim()
+          } else {
+            "${{ github.ref_name }}".Trim()
+          }
+          if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
+          $ver = $tag.TrimStart("v")
+          $parts = $ver.Split(".")
+          $asmVer = if ($parts.Count -ge 4) { $ver } elseif ($parts.Count -eq 3) { "$ver.0" } else { "$ver.0.0" }
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "asm_version=$asmVer" >> $env:GITHUB_OUTPUT
+          Write-Host "Release Tag=$tag  Version=$ver  AssemblyVersion=$asmVer"
+
+      - name: Sync AssemblyInfo version
+        shell: pwsh
+        run: |
+          $file = "src/Agent.View/Properties/AssemblyInfo.cs"
+          $content = Get-Content -Raw -Encoding UTF8 $file
+          $asmVer = "${{ steps.meta.outputs.asm_version }}"
+          $content = [regex]::Replace($content, 'AssemblyVersion\("[^"]+"\)', "AssemblyVersion(`"$asmVer`")")
+          $content = [regex]::Replace($content, 'AssemblyFileVersion\("[^"]+"\)', "AssemblyFileVersion(`"$asmVer`")")
+          [System.IO.File]::WriteAllText((Resolve-Path $file), $content, (New-Object System.Text.UTF8Encoding $false))
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build React ChatWebView frontend
+        working-directory: src/Agent.View/UserControls/ChatWebView/Web
+        shell: pwsh
+        run: |
+          if (Test-Path package-lock.json) {
+            npm ci --no-audit --no-fund
+          } else {
+            npm install --no-audit --no-fund
+          }
+          npm run build
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: nuget/setup-nuget@v2
+
+      - name: Restore packages
+        shell: pwsh
+        run: |
+          nuget restore src/Agent.View/packages.config -PackagesDirectory packages
+          dotnet restore src/Agent.Core/Agent.Core.csproj
+
+      - name: Build Kunora (Release)
+        shell: pwsh
+        run: |
+          $outDir = Join-Path $PWD "dist\kagent_build\"
+          if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+
+          msbuild src/Agent.View/Agent.View.csproj /p:Configuration=Release /p:OutDir="$outDir" /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Get-ChildItem -Path $outDir -Recurse -Include '*.pdb','*.xml' | Remove-Item -Force
+          if (-not (Test-Path (Join-Path $outDir 'Agent.View.exe'))) { throw 'Missing Agent.View.exe' }
+          if (-not (Test-Path (Join-Path $outDir 'WebAssets\chat\index.html'))) { throw 'Missing WebAssets\chat\index.html' }
+
+      - name: Create portable & hot-update zip
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $zipDir = Join-Path $PWD "dist\release"
+          New-Item -ItemType Directory -Path $zipDir -Force | Out-Null
+          $zipPath = Join-Path $zipDir "Kunora-v$ver-win.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD "dist\kagent_build"), $zipPath)
+          Write-Host "Created $zipPath"
+
+      - name: Build Inno Setup Windows Installer (Kunora-Setup.exe)
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $candidates = @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            )
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+
+          $ver = "${{ steps.meta.outputs.version }}"
+          $srcDir = Join-Path $PWD "dist\kagent_build"
+          $outDir = Join-Path $PWD "dist\release"
+          & $iscc "/DAppVersion=$ver" "/DSourceDir=$srcDir" "/DOutputDir=$outDir" "installer\Kunora.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Get-ChildItem $outDir | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,2)}} | Format-Table -AutoSize
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $setupExe = Join-Path $PWD "dist\release\Kunora-Setup-v$ver.exe"
+          $zipFile = Join-Path $PWD "dist\release\Kunora-v$ver-win.zip"
+
+          $notes = @"
+          ## Kunora $tag
+
+          ### 安装方式
+          - **首次安装（推荐）**：下载并双击运行 **``Kunora-Setup-v$ver.exe``**（免管理员权限，自动安装到 ``%LocalAppData%\Programs\Kunora`` 并创建桌面与开始菜单快捷方式）。
+          - **已安装用户**：无需重新下载安装包，直接在 Kunora 中打开 **设置 → 关于与更新 → 检查更新 → 更新 Kunora 并重启** 即可自动热更新。
+          - **免安装便携版**：也可直接下载 ``Kunora-v$ver-win.zip`` 解压运行。
+          "@
+
+          $notesFile = Join-Path $PWD "dist\release\notes.md"
+          Set-Content -Path $notesFile -Value $notes -Encoding UTF8
+
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $setupExe $zipFile --clobber
+          } else {
+            gh release create $tag $setupExe $zipFile --title "Kunora $tag" --notes-file $notesFile --generate-notes --latest
+          }

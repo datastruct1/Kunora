@@ -40,13 +40,17 @@ namespace Agent.View.Services
         public string KAgentDownloadUrl { get; set; } = string.Empty;
         public long KAgentAssetSize { get; set; }
 
+        public string SetupInstallerName { get; set; } = string.Empty;
+        public string SetupInstallerUrl { get; set; } = string.Empty;
+        public long SetupInstallerSize { get; set; }
+
         public Version CurrentKAgentVersion { get; set; }
 
         public bool HasKAgentUpdate =>
             Success &&
             LatestVersion != null &&
             CurrentKAgentVersion != null &&
-            !string.IsNullOrWhiteSpace(KAgentDownloadUrl) &&
+            (!string.IsNullOrWhiteSpace(KAgentDownloadUrl) || !string.IsNullOrWhiteSpace(SetupInstallerUrl)) &&
             LatestVersion > CurrentKAgentVersion;
     }
 
@@ -206,7 +210,14 @@ namespace Agent.View.Services
                                 result.KAgentAssetName = name;
                                 result.KAgentDownloadUrl = url;
                                 result.KAgentAssetSize = size;
-                                break;
+                            }
+                            else if ((name.StartsWith("Kunora-Setup-", StringComparison.OrdinalIgnoreCase) ||
+                                      name.StartsWith("KAgent-Setup-", StringComparison.OrdinalIgnoreCase)) &&
+                                     name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                            {
+                                result.SetupInstallerName = name;
+                                result.SetupInstallerUrl = url;
+                                result.SetupInstallerSize = size;
                             }
                         }
                     }
@@ -238,9 +249,15 @@ namespace Agent.View.Services
             IProgress<UpdateProgress> progress = null,
             CancellationToken cancellationToken = default(CancellationToken))
         {
-            if (release == null || string.IsNullOrWhiteSpace(release.KAgentDownloadUrl))
+            if (release == null || (string.IsNullOrWhiteSpace(release.KAgentDownloadUrl) && string.IsNullOrWhiteSpace(release.SetupInstallerUrl)))
             {
-                return Tuple.Create(false, "最新 Release 中未找到 KAgent 更新包。");
+                return Tuple.Create(false, "最新 Release 中未找到可下载的更新包或安装程序。");
+            }
+
+            // 仅提供了 Setup.exe 安装程序时，走静默安装升级模式
+            if (string.IsNullOrWhiteSpace(release.KAgentDownloadUrl) && !string.IsNullOrWhiteSpace(release.SetupInstallerUrl))
+            {
+                return await RunSilentInstallerUpdateAsync(release, mirrorPrefix, progress, cancellationToken).ConfigureAwait(false);
             }
 
             var updateRoot = Path.Combine(Path.GetTempPath(), "KAgentUpdate", "app_" + DateTime.Now.ToString("yyyyMMddHHmmss"));
@@ -501,6 +518,54 @@ namespace Agent.View.Services
             finally
             {
                 TryDeleteDirectory(workRoot);
+            }
+        }
+
+        private async Task<Tuple<bool, string>> RunSilentInstallerUpdateAsync(
+            UpdateCheckResult release,
+            string mirrorPrefix,
+            IProgress<UpdateProgress> progress,
+            CancellationToken cancellationToken)
+        {
+            var updateRoot = Path.Combine(Path.GetTempPath(), "KAgentUpdate", "setup_" + DateTime.Now.ToString("yyyyMMddHHmmss"));
+            Directory.CreateDirectory(updateRoot);
+            try
+            {
+                var setupPath = Path.Combine(updateRoot, string.IsNullOrWhiteSpace(release.SetupInstallerName) ? "Kunora-Setup.exe" : release.SetupInstallerName);
+                await DownloadFileAsync(
+                    release.SetupInstallerUrl,
+                    setupPath,
+                    mirrorPrefix,
+                    release.SetupInstallerName,
+                    release.SetupInstallerSize,
+                    0,
+                    92,
+                    progress,
+                    cancellationToken).ConfigureAwait(false);
+
+                progress?.Report(new UpdateProgress { Percent = 96, Message = "正在启动静默安装升级..." });
+                try { App.CurrentApp?.StopAllMcpServers(); } catch { }
+
+                var targetDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = setupPath,
+                    Arguments = $"/VERYSILENT /NORESTART /CLOSEAPPLICATIONS /SUPPRESSMSGBOXES /SP- /DIR=\"{targetDir}\"",
+                    UseShellExecute = true
+                });
+
+                progress?.Report(new UpdateProgress { Percent = 100, Message = "安装程序已启动，即将自动重启..." });
+                var dispatcher = Application.Current?.Dispatcher;
+                if (dispatcher != null)
+                {
+                    var _ = dispatcher.BeginInvoke(new Action(() => Application.Current?.Shutdown()));
+                }
+                return Tuple.Create(true, "已启动静默安装程序，即将完成升级...");
+            }
+            catch (Exception ex)
+            {
+                TryDeleteDirectory(updateRoot);
+                return Tuple.Create(false, "下载或启动安装程序失败：" + ex.Message);
             }
         }
 
