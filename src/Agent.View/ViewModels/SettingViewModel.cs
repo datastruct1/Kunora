@@ -700,7 +700,7 @@ namespace Agent.View.ViewModels
             private set => SetProperty(ref _mcpUpdateProgressPercent, value, nameof(McpUpdateProgressPercent));
         }
 
-        private string _mcpStatusMessage = "支持添加任意标准 stdio MCP 服务；各 MCP 的更新独立于 KAgent 本体。";
+        private string _mcpStatusMessage = "支持添加任意标准 stdio MCP 服务；各 MCP 的更新独立于 Kunora 本体。";
         public string McpStatusMessage
         {
             get => _mcpStatusMessage;
@@ -1133,7 +1133,7 @@ namespace Agent.View.ViewModels
 
         private void AddSiemensSkillTemplate()
         {
-            var saved = _skillManager.SaveSkill(SkillManager.CreateSiemensTiaTemplateSkill());
+            var saved = _skillManager.SaveSkill(SkillManager.CreateSiemensTiaTemplateSkill(enabled: true));
             RefreshSkillsList(saved.Id);
             SkillsStatusMessage = $"已导入并启用「{saved.Name}」（含 SCL / SIMATIC SD .s7dcl 与 S7-1200/1500 避坑铁律）。";
         }
@@ -1245,7 +1245,7 @@ namespace Agent.View.ViewModels
             private set => SetProperty(ref _updateProgressPercent, value, nameof(UpdateProgressPercent));
         }
 
-        private string _updateStatusMessage = "点击「检查更新」获取 KAgent 最新版本（MCP 服务更新已独立至「MCP 服务」页）。";
+        private string _updateStatusMessage = "点击「检查更新」获取 Kunora 最新版本（MCP 服务更新已独立至「MCP 服务」页）。";
         public string UpdateStatusMessage
         {
             get => _updateStatusMessage;
@@ -1290,8 +1290,8 @@ namespace Agent.View.ViewModels
 
         public string KAgentUpdateButtonText =>
             _lastUpdateCheck != null && _lastUpdateCheck.HasKAgentUpdate
-                ? $"更新 KAgent ({_lastUpdateCheck.LatestTag}) 并重启"
-                : "更新 KAgent 并重启";
+                ? $"更新 Kunora ({_lastUpdateCheck.LatestTag}) 并重启"
+                : "更新 Kunora 并重启";
 
         public ICommand CheckUpdateCommand { get; }
         public ICommand UpdateKAgentCommand { get; }
@@ -1359,7 +1359,7 @@ namespace Agent.View.ViewModels
             if (!silent)
             {
                 PersistUpdateMirrorUrl();
-                UpdateStatusMessage = "正在检查 KAgent 最新版本...";
+                UpdateStatusMessage = "正在检查 Kunora 最新版本...";
             }
 
             IsCheckingUpdate = true;
@@ -1385,11 +1385,11 @@ namespace Agent.View.ViewModels
 
                 if (result.HasKAgentUpdate)
                 {
-                    UpdateStatusMessage = $"发现 KAgent 新版本 {result.LatestTag}，点击下方按钮一键更新并重启。";
+                    UpdateStatusMessage = $"发现 Kunora 新版本 {result.LatestTag}，点击下方按钮一键更新并重启。";
                 }
                 else
                 {
-                    UpdateStatusMessage = $"KAgent 已是最新版本（{result.LatestTag}）。";
+                    UpdateStatusMessage = $"Kunora 已是最新版本（{result.LatestTag}）。";
                 }
             }
             finally

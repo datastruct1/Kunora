@@ -336,15 +336,15 @@ namespace Agent.View.Services
             return Tuple.Create(true, $"「{profile.Name}」已通过独立通道热更新至 {check.LatestTag}（免重启，已挂载 {startOutcome.Item3} 个工具）。");
         }
 
-        public static McpServerProfile CreateSiemensTiaPreset(string detectedExePath = null)
+        public static McpServerProfile CreateSiemensTiaPreset(string detectedExePath = null, bool enabled = false)
         {
             var exePath = detectedExePath ?? DetectLocalSiemensMcpExe() ?? string.Empty;
             return new McpServerProfile
             {
                 Id = "siemens-tia",
                 Name = "siemens-tia",
-                Description = "西门子 TIA Portal (V20~V16) Openness 64 位 MCP 服务：支持设备/块查询、SIMATIC SD(.s7dcl) 梯形图读写、SCL 纯源码生成块与编译诊断。",
-                Enabled = true,
+                Description = "内置预设：西门子 TIA Portal (V20~V16) Openness MCP 服务（默认关闭，可按需启用、独立热更新或直接移除）。",
+                Enabled = enabled,
                 Command = exePath,
                 WorkingDir = !string.IsNullOrWhiteSpace(exePath) ? Path.GetDirectoryName(exePath) : string.Empty,
                 UpdateRepo = DefaultSiemensTiaRepo,
@@ -416,13 +416,10 @@ namespace Agent.View.Services
                 }
                 else
                 {
-                    // 首次从旧版迁移：若本机已放有 Siemens.McpServer.exe，自动为其建立独立配置项
+                    // 首次启动：内置西门子 TIA MCP 预设，默认关闭；用户可按需启用或直接移除（移除后重启不再自动加回）
                     var detected = DetectLocalSiemensMcpExe();
-                    if (!string.IsNullOrWhiteSpace(detected))
-                    {
-                        _profiles.Add(CreateSiemensTiaPreset(detected));
-                        PersistProfilesLocked();
-                    }
+                    _profiles.Add(CreateSiemensTiaPreset(detected, enabled: false));
+                    PersistProfilesLocked();
                 }
             }
         }

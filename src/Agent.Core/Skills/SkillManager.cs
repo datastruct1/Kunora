@@ -28,7 +28,30 @@ namespace Agent.Core.Skills
                 : skillsDirectory;
 
             Directory.CreateDirectory(_skillsDir);
+            EnsureDefaultSkillsSeeded();
             Reload();
+        }
+
+        private void EnsureDefaultSkillsSeeded()
+        {
+            var markerPath = Path.Combine(_skillsDir, ".initialized");
+            if (File.Exists(markerPath))
+                return;
+
+            try
+            {
+                var preset = CreateSiemensTiaTemplateSkill(enabled: false);
+                var targetPath = Path.Combine(_skillsDir, preset.Id + ".md");
+                if (!File.Exists(targetPath))
+                {
+                    SaveSkill(preset);
+                }
+                File.WriteAllText(markerPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            }
+            catch
+            {
+                // 忽略首次初始化写入失败
+            }
         }
 
         public string SkillsDirectory => _skillsDir;
@@ -210,14 +233,14 @@ namespace Agent.Core.Skills
             return sb.ToString().Trim();
         }
 
-        public static AgentSkill CreateSiemensTiaTemplateSkill()
+        public static AgentSkill CreateSiemensTiaTemplateSkill(bool enabled = false)
         {
             return new AgentSkill
             {
                 Id = "siemens-tia-v20-engineering",
-                Name = "西门子 TIA Portal V20 工程开发规范",
-                Description = "指导 Agent 通过 Siemens MCP 读写 SCL 纯源码与 SIMATIC SD (.s7dcl) LAD 梯形图，避免 S7-1200/1500 常见逻辑坑。",
-                IsEnabled = true,
+                Name = "西门子 TIA Portal V20 工程开发规范（内置预设）",
+                Description = "默认关闭；启用后指导 Agent 通过 Siemens MCP 读写 SCL 与 SIMATIC SD (.s7dcl) LAD 梯形图（可随时编辑或移除）。",
+                IsEnabled = enabled,
                 Content =
 @"当项目已挂载西门子 `tia_*` MCP 工具且用户需要操作 TIA Portal / S7-1200 / S7-1500 时，严格遵守以下规则：
 

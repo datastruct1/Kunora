@@ -44,6 +44,42 @@ namespace Agent.View.Views
             ApplySidebarState(_attachedVm == null || _attachedVm.IsSidebarOpen, immediate: true);
             ApplyHistorySidebarState(_attachedVm != null && _attachedVm.IsHistorySidebarOpen, immediate: true);
             ApplyResponsiveLayout(ActualWidth);
+            ShowFirstLaunchWelcomeIfNeeded();
+        }
+
+        private void ShowFirstLaunchWelcomeIfNeeded()
+        {
+            try
+            {
+                var store = App.Services?.GetService(typeof(Services.AiSettingStore)) as Services.AiSettingStore;
+                if (store == null)
+                    return;
+
+                var setting = store.Load();
+                if (setting.HasSeenWelcomeTip)
+                    return;
+
+                setting.HasSeenWelcomeTip = true;
+                store.Save(setting);
+
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    MessageBox.Show(
+                        this,
+                        "欢迎使用 Kunora 通用桌面 AI Agent！\n\n" +
+                        "• 默认定位：面向软件开发、自动化与日常任务的通用智能体工作台。\n" +
+                        "• 内置扩展：软件预置了「西门子 TIA MCP 服务」与「TIA 工程规范 Skill」，默认均处于关闭状态。\n" +
+                        "• 按需管理：如需使用可前往「设置 → MCP 服务 / Skills 技能」手动启用或更新；若不需要也可直接删除移除，完全作为通用 Agent 使用。\n\n" +
+                        "提示：请先在「设置 → 供应商与模型」配置 API 地址、密钥与模型后开始对话。",
+                        "欢迎使用 Kunora",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }));
+            }
+            catch
+            {
+                // 忽略首次提示显示异常
+            }
         }
 
         private void OnWindowStateChanged(object sender, EventArgs e)

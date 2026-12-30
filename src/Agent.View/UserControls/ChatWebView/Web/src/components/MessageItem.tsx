@@ -139,7 +139,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(
           <div className="msg-header">
             <span className="msg-role">
               <span className="msg-dot" />
-              KAgent
+              Kunora
             </span>
             <span className="msg-time">{item.time}</span>
           </div>

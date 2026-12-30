@@ -110,7 +110,7 @@ namespace Agent.View.Services
             {
                 Timeout = TimeSpan.FromMinutes(10)
             };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("KAgent-Updater/1.1");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Kunora-Updater/1.2");
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return client;
         }
@@ -166,7 +166,7 @@ namespace Agent.View.Services
                     if (!resp.IsSuccessStatusCode)
                     {
                         result.Success = false;
-                        result.ErrorMessage = $"检查 KAgent 更新失败（HTTP {(int)resp.StatusCode}）：{TrimShort(body, 160)}";
+                        result.ErrorMessage = $"检查 Kunora 更新失败（HTTP {(int)resp.StatusCode}）：{TrimShort(body, 160)}";
                         return result;
                     }
 
@@ -235,7 +235,7 @@ namespace Agent.View.Services
             catch (Exception ex)
             {
                 result.Success = false;
-                result.ErrorMessage = "无法连接 GitHub 检查 KAgent 更新：" + ex.Message;
+                result.ErrorMessage = "无法连接 GitHub 检查 Kunora 更新：" + ex.Message;
                 return result;
             }
         }
@@ -280,7 +280,7 @@ namespace Agent.View.Services
                     progress,
                     cancellationToken).ConfigureAwait(false);
 
-                progress?.Report(new UpdateProgress { Percent = 88, Message = "正在解压 KAgent 更新包..." });
+                progress?.Report(new UpdateProgress { Percent = 88, Message = "正在解压 Kunora 更新包..." });
                 ZipFile.ExtractToDirectory(kagentZip, kagentExtract);
 
                 var kagentPayload = FindPayloadDirectory(kagentExtract, "Agent.View.exe");
@@ -291,7 +291,7 @@ namespace Agent.View.Services
 
                 CopyDirectoryWithRetry(kagentPayload, stageDir);
 
-                progress?.Report(new UpdateProgress { Percent = 96, Message = "准备重启并应用 KAgent 更新..." });
+                progress?.Report(new UpdateProgress { Percent = 96, Message = "准备重启并应用 Kunora 更新..." });
 
                 var targetDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
                 var exeName = Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName);
@@ -322,7 +322,7 @@ namespace Agent.View.Services
 
                 Process.Start(psi);
 
-                progress?.Report(new UpdateProgress { Percent = 100, Message = "正在重启 KAgent 完成更新..." });
+                progress?.Report(new UpdateProgress { Percent = 100, Message = "正在重启 Kunora 完成更新..." });
 
                 var dispatcher = Application.Current?.Dispatcher;
                 if (dispatcher != null)
@@ -333,7 +333,7 @@ namespace Agent.View.Services
                     }));
                 }
 
-                return Tuple.Create(true, "已启动更新程序，正在重启 KAgent...");
+                return Tuple.Create(true, "已启动更新程序，正在重启 Kunora...");
             }
             catch (OperationCanceledException)
             {
@@ -343,7 +343,7 @@ namespace Agent.View.Services
             catch (Exception ex)
             {
                 TryDeleteDirectory(updateRoot);
-                return Tuple.Create(false, "KAgent 更新失败：" + ex.Message);
+                return Tuple.Create(false, "Kunora 更新失败：" + ex.Message);
             }
         }
 

@@ -44,6 +44,9 @@ namespace Agent.View.Models
         /// <summary>用户手动禁用的工具名称列表（支持内置工具与 MCP 工具）。</summary>
         public List<string> DisabledTools { get; set; } = new List<string>();
 
+        /// <summary>是否已展示首次启动说明提示。</summary>
+        public bool HasSeenWelcomeTip { get; set; }
+
         public LlmOptions ToLlmOptions()
         {
             ToolApprovalMode parsedMode;

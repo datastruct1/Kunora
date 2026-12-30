@@ -294,7 +294,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock
-                                    Text="KAgent 本体版本与更新通道"
+                                    Text="Kunora 本体版本与更新通道"
                                     Style="{StaticResource NavSubtitleStyle}"/>
                             </StackPanel>
                         </ListBoxItem>
@@ -1058,7 +1058,7 @@
                                         FontWeight="SemiBold"
                                         Foreground="{DynamicResource TextPrimaryBrush}"/>
                                     <TextBlock
-                                        Text="西门子青绿 · 精密硬朗线条"
+                                        Text="青绿主题 · 精密硬朗线条"
                                         FontSize="{DynamicResource FontSizeCaption}"
                                         Foreground="{DynamicResource TextMutedBrush}"
                                         TextWrapping="Wrap"
@@ -1574,7 +1574,7 @@
                                         FontWeight="SemiBold"
                                         Foreground="{DynamicResource TextPrimaryBrush}"/>
                                     <TextBlock
-                                        Text="接入任意标准 stdio MCP Server，挂载的工具会自动出现在「工具与安全」列表中；每个 MCP 走独立热更新通道，与 KAgent 本体互不干扰。"
+                                        Text="接入任意标准 stdio MCP Server，挂载的工具会自动出现在「工具与安全」列表中；每个 MCP 走独立热更新通道，与 Kunora 本体互不干扰。"
                                         FontSize="{DynamicResource FontSizeCaption}"
                                         Foreground="{DynamicResource TextMutedBrush}"
                                         TextWrapping="Wrap"
@@ -1783,7 +1783,7 @@
                                             Foreground="{DynamicResource TextPrimaryBrush}"
                                             Margin="0,0,0,4"/>
                                         <TextBlock
-                                            Text="该 MCP 服务走自己的 GitHub 仓库发版，与 KAgent 主程序更新完全解耦。"
+                                            Text="该 MCP 服务走自己的 GitHub 仓库发版，与 Kunora 主程序更新完全解耦。"
                                             FontSize="{DynamicResource FontSizeCaption}"
                                             Foreground="{DynamicResource TextMutedBrush}"
                                             Margin="0,0,0,10"/>
@@ -2071,7 +2071,7 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- 分组 5：关于与 KAgent 本体软件更新 -->
+                <!-- 分组 5：关于与 Kunora 本体软件更新 -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ScrollViewer.Style>
                         <Style TargetType="ScrollViewer">
@@ -2085,7 +2085,7 @@
                     </ScrollViewer.Style>
                     <StackPanel Margin="22,18,22,24" MaxWidth="680" HorizontalAlignment="Stretch">
                         <TextBlock
-                            Text="关于 KAgent 与软件更新"
+                            Text="关于 Kunora 与软件更新"
                             FontSize="{DynamicResource FontSizeTitle}"
                             FontWeight="SemiBold"
                             Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -2094,10 +2094,25 @@
                             FontFamily="{DynamicResource FontFamilyMono}"
                             FontSize="{DynamicResource FontSizeCaption}"
                             Foreground="{DynamicResource AccentTextBrush}"
-                            Margin="0,4,0,16"/>
-                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,18"/>
+                            Margin="0,4,0,14"/>
 
-                        <!-- KAgent 本体版本卡片 -->
+                        <!-- 定位与内置扩展说明 -->
+                        <Border
+                            Background="{DynamicResource SurfaceSecondaryBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource RadiusSm}"
+                            Padding="14,11"
+                            Margin="0,0,0,14">
+                            <TextBlock
+                                Text="Kunora 是一款通用桌面 AI Agent 工作台，并非绑定单一领域的专用工具。软件默认内置「西门子 TIA MCP 服务」与「TIA 工程规范 Skill」作为可选扩展预设，但默认均处于关闭状态——需要时可在「MCP 服务 / Skills 技能」中按需启用或独立更新，不需要时也可直接移除，完全作为通用 Agent 使用。"
+                                FontSize="{DynamicResource FontSizeCaption}"
+                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                LineHeight="19"/>
+                        </Border>
+
+                        <!-- Kunora 本体版本卡片 -->
                         <Border
                             Background="{DynamicResource SurfacePrimaryBrush}"
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -2113,12 +2128,12 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
                                         <TextBlock
-                                            Text="KAgent 本体更新通道"
+                                            Text="Kunora 本体更新通道"
                                             FontSize="{DynamicResource FontSizeSmall}"
                                             FontWeight="SemiBold"
                                             Foreground="{DynamicResource TextPrimaryBrush}"/>
                                         <TextBlock
-                                            Text="此通道仅更新 KAgent 客户端本身；外部 MCP 服务（如西门子 TIA MCP）在「MCP 服务」页走各自独立仓库热更新。"
+                                            Text="此通道仅更新 Kunora 客户端本身；外部 MCP 服务（如西门子 TIA MCP）在「MCP 服务」页走各自独立仓库热更新。"
                                             FontSize="{DynamicResource FontSizeCaption}"
                                             Foreground="{DynamicResource TextMutedBrush}"
                                             TextWrapping="Wrap"
@@ -2261,7 +2276,7 @@
                                 <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,12"/>
 
                                 <TextBlock
-                                    Text="下载加速镜像前缀（可选，同时适用于 KAgent 与 MCP 独立更新通道，留空直连 GitHub）"
+                                    Text="下载加速镜像前缀（可选，同时适用于 Kunora 与 MCP 独立更新通道，留空直连 GitHub）"
                                     FontSize="{DynamicResource FontSizeCaption}"
                                     Foreground="{DynamicResource TextMutedBrush}"
                                     Margin="0,0,0,6"/>
@@ -2318,7 +2333,7 @@
                             CornerRadius="{DynamicResource RadiusSm}"
                             Padding="14,10">
                             <TextBlock
-                                Text="提示：配置、MCP 列表、Skills 与对话记录均保存在 %LocalAppData%\PortalAgent，更新 KAgent 客户端不会丢失任何配置或已安装的 MCP 服务。"
+                                Text="提示：配置、MCP 列表、Skills 与对话记录均保存在 %LocalAppData%\PortalAgent，更新 Kunora 客户端不会丢失任何配置或已安装的 MCP 服务。"
                                 FontSize="{DynamicResource FontSizeCaption}"
                                 Foreground="{DynamicResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"

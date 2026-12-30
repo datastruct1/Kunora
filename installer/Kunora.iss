@@ -40,7 +40,9 @@ OutputDir={#OutputDir}
 OutputBaseFilename=Kunora-Setup-v{#AppVersion}
 SetupIconFile=..\src\Agent.View\Assets\kuno.ico
 UninstallDisplayIcon={app}\{#AppExeName}
-UninstallDisplayName={#AppName} (KAgent)
+UninstallDisplayName={#AppName}
+Uninstallable=yes
+CreateUninstallRegKey=yes
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -82,9 +84,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "�
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Comment: "Kunora (KAgent) Desktop AI Agent"
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Comment: "Kunora Desktop AI Agent"
 Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Tasks: desktopicon; Comment: "Kunora (KAgent) Desktop AI Agent"
+Name: "{app}\卸载 {#AppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Tasks: desktopicon; Comment: "Kunora Desktop AI Agent"
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent

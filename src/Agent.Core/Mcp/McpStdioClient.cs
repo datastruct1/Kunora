@@ -112,7 +112,7 @@ namespace Agent.Core.Mcp
                 ["capabilities"] = new JObject(),
                 ["clientInfo"] = new JObject
                 {
-                    ["name"] = "KAgent",
+                    ["name"] = "Kunora",
                     ["version"] = "1.0.0"
                 }
             };

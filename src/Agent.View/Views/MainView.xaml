@@ -6,7 +6,7 @@
     xmlns:uc="clr-namespace:Agent.View.UserControls"
     xmlns:views="clr-namespace:Agent.View.Views"
     DataContext="{Binding MainViewModel, Source={StaticResource Locator}}"
-    Title="KAgent"
+    Title="Kunora"
     Subtitle=""
     Width="940"
     Height="680"

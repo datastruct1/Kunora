@@ -304,9 +304,9 @@ export const App: React.FC = () => {
               <circle cx="17.6" cy="12.0" r="1.65" fill="#7CF7E8" />
             </svg>
           </div>
-          <h1 className="welcome-title">KAgent 工作台</h1>
+          <h1 className="welcome-title">Kunora 工作台</h1>
           <p className="welcome-desc">
-            面向西门子工程场景的桌面智能体终端。先在右上角确认供应商与模型，即可开始对话。
+            通用桌面 AI Agent 工作台。支持多模型、工具箱、独立 MCP 服务与 Skills 技能，先在右上角确认供应商与模型即可开始对话。
           </p>
           <div className="welcome-model-pill">
             <span className="welcome-model-label">当前活动模型</span>
