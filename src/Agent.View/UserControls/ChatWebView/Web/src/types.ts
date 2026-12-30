@@ -14,6 +14,7 @@ export interface ChatItem {
   isStreaming?: boolean;
   durationSeconds?: number;
   tokensPerSecond?: number;
+  cacheHitPercent?: number | null;
   isThinking?: boolean;
   toolName?: string;
   argumentsJson?: string;

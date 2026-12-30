@@ -35,9 +35,10 @@ namespace Agent.Core.Models
         // 当 Role 为 Tool 时，关联对应的 ToolCall.Id
         public string ToolCallId { get; set; } = string.Empty;
 
-        // 助手回复生成统计（用于重启后仍可在气泡底部展示速度与用时）
+        // 助手回复生成统计（用于重启后仍可在气泡底部展示速度、缓存命中率与用时）
         public double DurationSeconds { get; set; }
         public double TokensPerSecond { get; set; }
+        public double? CacheHitPercent { get; set; }
 
         public static AgentMessage System(string content)
         {

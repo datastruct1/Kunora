@@ -236,9 +236,13 @@ namespace Agent.View.ViewModels
             public Stopwatch GenerationStopwatch { get; set; }
             public bool IsExecutingTool { get; set; }
             public int StreamedOutputChars { get; set; }
+            public int ReportedPromptTokens { get; set; }
             public int ReportedCompletionTokens { get; set; }
+            public int ReportedCacheReadTokens { get; set; }
+            public int ReportedCacheWriteTokens { get; set; }
             public double LastTurnDurationSeconds { get; set; }
             public double LastTurnTokensPerSec { get; set; }
+            public double? LastTurnCacheHitPercent { get; set; }
             public int LastTurnOutputTokens { get; set; }
         }
 
@@ -1160,7 +1164,10 @@ namespace Agent.View.ViewModels
             state.TurnStopwatch = Stopwatch.StartNew();
             state.GenerationStopwatch = null;
             state.StreamedOutputChars = 0;
+            state.ReportedPromptTokens = 0;
             state.ReportedCompletionTokens = 0;
+            state.ReportedCacheReadTokens = 0;
+            state.ReportedCacheWriteTokens = 0;
             state.TurnTotalTokensReported = 0;
             state.TurnEstimatedPromptTokens = _agentRunner.ContextManager.EstimateSessionTokens(targetSession);
             if (IsActiveSession(targetSession.Id))
@@ -1279,9 +1286,21 @@ namespace Agent.View.ViewModels
                         break;
 
                     case AgentEventType.UsageReported:
+                        if (ev.PromptTokens > 0)
+                        {
+                            state.ReportedPromptTokens += ev.PromptTokens;
+                        }
                         if (ev.CompletionTokens > 0)
                         {
                             state.ReportedCompletionTokens += ev.CompletionTokens;
+                        }
+                        if (ev.CacheReadTokens > 0)
+                        {
+                            state.ReportedCacheReadTokens += ev.CacheReadTokens;
+                        }
+                        if (ev.CacheWriteTokens > 0)
+                        {
+                            state.ReportedCacheWriteTokens += ev.CacheWriteTokens;
                         }
                         if (ev.PromptTokens + ev.CompletionTokens > 0)
                         {
@@ -1418,6 +1437,10 @@ namespace Agent.View.ViewModels
                 state.LastTurnTokensPerSec = (outTokens > 0 && genSec >= 0.15)
                     ? outTokens / genSec
                     : 0.0;
+                state.LastTurnCacheHitPercent = (state.ReportedPromptTokens > 0 &&
+                                                 (state.ReportedCacheReadTokens > 0 || state.ReportedCacheWriteTokens > 0))
+                    ? Math.Min(100.0, state.ReportedCacheReadTokens * 100.0 / state.ReportedPromptTokens)
+                    : (double?)null;
 
                 state.LastCheckpoint = checkpoint.HasChanges ? checkpoint : null;
                 state.RetryableUserItemId = turnFailedOrStopped && !string.IsNullOrEmpty(turnUserItemId)
@@ -1443,6 +1466,7 @@ namespace Agent.View.ViewModels
                     {
                         activeAssistantVm.DurationSeconds = totalSec;
                         activeAssistantVm.TokensPerSecond = state.LastTurnTokensPerSec;
+                        activeAssistantVm.CacheHitPercent = state.LastTurnCacheHitPercent;
                         UpsertDisplayItem(state, activeAssistantVm);
                     }
                 }
@@ -1456,6 +1480,7 @@ namespace Agent.View.ViewModels
                         {
                             lastMsg.DurationSeconds = totalSec;
                             lastMsg.TokensPerSecond = state.LastTurnTokensPerSec;
+                            lastMsg.CacheHitPercent = state.LastTurnCacheHitPercent;
                         }
                     }
                 }

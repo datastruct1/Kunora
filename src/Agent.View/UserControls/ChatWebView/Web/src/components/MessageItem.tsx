@@ -132,7 +132,18 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(
     if (item.kind === 'assistant') {
       const hasDuration = typeof item.durationSeconds === 'number' && item.durationSeconds > 0.05;
       const hasSpeed = typeof item.tokensPerSecond === 'number' && item.tokensPerSecond > 0.1;
-      const showMetrics = !item.isStreaming && (hasDuration || hasSpeed);
+      const hasCacheHit = typeof item.cacheHitPercent === 'number' && Number.isFinite(item.cacheHitPercent) && item.cacheHitPercent >= 0;
+      const metricParts: string[] = [];
+      if (hasSpeed) {
+        metricParts.push(`${item.tokensPerSecond!.toFixed(1)} tok/s`);
+      }
+      if (hasCacheHit) {
+        metricParts.push(`缓存命中 ${item.cacheHitPercent!.toFixed(1)}%`);
+      }
+      if (hasDuration) {
+        metricParts.push(`用时 ${formatDuration(item.durationSeconds!)}`);
+      }
+      const showMetrics = !item.isStreaming && metricParts.length > 0;
 
       return (
         <div className={`msg-assistant${rewindClass}`} data-item-id={item.id}>
@@ -146,9 +157,12 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(
           <MarkdownView content={item.content || ''} isStreaming={item.isStreaming} isDark={isDark} />
           {showMetrics && (
             <div className="msg-metrics-footer">
-              {hasSpeed && <span>{item.tokensPerSecond!.toFixed(1)} tok/s</span>}
-              {hasSpeed && hasDuration && <span className="msg-metrics-sep">·</span>}
-              {hasDuration && <span>用时 {formatDuration(item.durationSeconds!)}</span>}
+              {metricParts.map((part, idx) => (
+                <React.Fragment key={part}>
+                  {idx > 0 && <span className="msg-metrics-sep">·</span>}
+                  <span>{part}</span>
+                </React.Fragment>
+              ))}
             </div>
           )}
         </div>

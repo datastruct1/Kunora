@@ -238,7 +238,8 @@ namespace Agent.Core.Agent
                                 ToolCalls = keptCalls,
                                 Timestamp = raw.Timestamp,
                                 DurationSeconds = raw.DurationSeconds,
-                                TokensPerSecond = raw.TokensPerSecond
+                                TokensPerSecond = raw.TokensPerSecond,
+                                CacheHitPercent = raw.CacheHitPercent
                             }
                         });
                         continue;

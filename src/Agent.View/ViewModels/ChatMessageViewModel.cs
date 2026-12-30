@@ -65,5 +65,17 @@ namespace Agent.View.ViewModels
                 OnPropertyChanged(nameof(TokensPerSecond));
             }
         }
+
+        public double? CacheHitPercent
+        {
+            get => _message.CacheHitPercent;
+            set
+            {
+                if (_message.CacheHitPercent == value)
+                    return;
+                _message.CacheHitPercent = value;
+                OnPropertyChanged(nameof(CacheHitPercent));
+            }
+        }
     }
 }

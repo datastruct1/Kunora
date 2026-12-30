@@ -479,7 +479,8 @@ namespace Agent.View.UserControls
                     isStreaming = msg.IsStreaming,
                     images = images.Count > 0 ? images : null,
                     durationSeconds = msg.DurationSeconds,
-                    tokensPerSecond = msg.TokensPerSecond
+                    tokensPerSecond = msg.TokensPerSecond,
+                    cacheHitPercent = msg.CacheHitPercent
                 };
             }
 
