@@ -30,14 +30,35 @@ namespace Agent.View.Views
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
             SizeChanged += OnMainViewSizeChanged;
+            StateChanged += OnWindowStateChanged;
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             AttachViewModel(DataContext as MainViewModel);
+            if (_attachedVm != null)
+            {
+                // 全屏/最大化默认展开右侧详情面板，小窗模式默认折叠
+                _attachedVm.IsHistorySidebarOpen = WindowState == WindowState.Maximized;
+            }
             ApplySidebarState(_attachedVm == null || _attachedVm.IsSidebarOpen, immediate: true);
             ApplyHistorySidebarState(_attachedVm != null && _attachedVm.IsHistorySidebarOpen, immediate: true);
             ApplyResponsiveLayout(ActualWidth);
+        }
+
+        private void OnWindowStateChanged(object sender, EventArgs e)
+        {
+            if (_attachedVm == null)
+                return;
+
+            if (WindowState == WindowState.Maximized)
+            {
+                _attachedVm.IsHistorySidebarOpen = true;
+            }
+            else if (WindowState == WindowState.Normal)
+            {
+                _attachedVm.IsHistorySidebarOpen = false;
+            }
         }
 
         private void OnMainViewSizeChanged(object sender, SizeChangedEventArgs e)
@@ -93,7 +114,7 @@ namespace Agent.View.Views
             HistorySidebarTranslate.BeginAnimation(TranslateTransform.XProperty, null);
             HistorySidebar.BeginAnimation(OpacityProperty, null);
 
-            HistorySidebarColumn.Width = new GridLength(open ? 268 : 0);
+            HistorySidebarColumn.Width = new GridLength(open ? 296 : 0);
             HistorySidebar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
 
             if (!open || immediate)
@@ -174,6 +195,20 @@ namespace Agent.View.Views
             {
                 AnimatePageTransition(_attachedVm.IsSettingsOpen);
             }
+        }
+
+        private void InspectorMenuButton_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            var button = sender as Button;
+            var menu = button?.ContextMenu;
+            if (menu == null)
+                return;
+
+            menu.PlacementTarget = button;
+            menu.Placement = PlacementMode.Bottom;
+            menu.DataContext = DataContext;
+            menu.IsOpen = true;
         }
 
         private void SessionMoreButton_Click(object sender, RoutedEventArgs e)

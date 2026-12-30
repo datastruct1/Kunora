@@ -192,9 +192,20 @@ namespace Agent.View.ViewModels
     public sealed class ContextBreakdownItemViewModel
     {
         public string Label { get; set; } = string.Empty;
-        public string TokensText { get; set; } = "0";
-        public string PercentText { get; set; } = "0%";
+        public string TokensText { get; set; } = "null";
+        public string PercentText { get; set; } = "null";
         public double BarPercent { get; set; }
+    }
+
+    public sealed class ArtifactItemViewModel
+    {
+        public string Key { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string KindLabel { get; set; } = "文件";
+        public string FilePath { get; set; } = string.Empty;
+        public string Subtitle { get; set; } = string.Empty;
+        public string TimeText { get; set; } = string.Empty;
+        public bool CanOpenFile => !string.IsNullOrWhiteSpace(FilePath) && (File.Exists(FilePath) || Directory.Exists(FilePath));
     }
 
     public class MainViewModel : ViewModelBase, IDisposable
@@ -281,6 +292,7 @@ namespace Agent.View.ViewModels
 
             ChatMessages = new ObservableCollection<ChatItemViewModel>();
             HistoryNodes = new ObservableCollection<HistoryNodeViewModel>();
+            SessionArtifacts = new ObservableCollection<ArtifactItemViewModel>();
             PendingImages = new ObservableCollection<PendingImageViewModel>();
             ContextBreakdownItems = new ObservableCollection<ContextBreakdownItemViewModel>();
             ApplyActiveModelContextLimit(_settingStore.Load());
@@ -316,6 +328,9 @@ namespace Agent.View.ViewModels
             ToggleApprovalModeCommand = new RelayCommand(ToggleApprovalMode);
             ToggleHistorySidebarCommand = new RelayCommand(
                 () => IsHistorySidebarOpen = !IsHistorySidebarOpen);
+            OpenInspectorTabCommand = new RelayCommand<object>(OpenInspectorTab);
+            OpenArtifactFileCommand = new RelayCommand<ArtifactItemViewModel>(OpenArtifactFile);
+            OpenArtifactFolderCommand = new RelayCommand<ArtifactItemViewModel>(OpenArtifactFolder);
             JumpToHistoryNodeCommand = new RelayCommand<HistoryNodeViewModel>(JumpToHistoryNode);
             RewindToHistoryNodeCommand = new RelayCommand<HistoryNodeViewModel>(
                 node =>
@@ -374,6 +389,7 @@ namespace Agent.View.ViewModels
 
         public ObservableCollection<ChatItemViewModel> ChatMessages { get; }
         public ObservableCollection<HistoryNodeViewModel> HistoryNodes { get; }
+        public ObservableCollection<ArtifactItemViewModel> SessionArtifacts { get; }
         public ObservableCollection<PendingImageViewModel> PendingImages { get; }
         public ObservableCollection<ContextBreakdownItemViewModel> ContextBreakdownItems { get; }
 
@@ -423,11 +439,25 @@ namespace Agent.View.ViewModels
             private set => SetProperty(ref _contextPopupSourceLabel, value, nameof(ContextPopupSourceLabel));
         }
 
-        private string _contextTotalConsumedText = "0 tokens";
+        private string _contextTotalConsumedText = "null";
         public string ContextTotalConsumedText
         {
             get => _contextTotalConsumedText;
             private set => SetProperty(ref _contextTotalConsumedText, value, nameof(ContextTotalConsumedText));
+        }
+
+        private string _contextWindowText = "null";
+        public string ContextWindowText
+        {
+            get => _contextWindowText;
+            private set => SetProperty(ref _contextWindowText, value, nameof(ContextWindowText));
+        }
+
+        private string _modelUsageSummaryText = "null";
+        public string ModelUsageSummaryText
+        {
+            get => _modelUsageSummaryText;
+            private set => SetProperty(ref _modelUsageSummaryText, value, nameof(ModelUsageSummaryText));
         }
 
         private string _currentRunMetricsText = string.Empty;
@@ -448,7 +478,8 @@ namespace Agent.View.ViewModels
         }
 
         public bool HasHistoryNodes => HistoryNodes.Count > 0;
-
+        public bool HasSessionArtifacts => SessionArtifacts.Count > 0;
+        public string ArtifactsCountText => SessionArtifacts.Count > 0 ? $"{SessionArtifacts.Count} 项" : "0 项";
         public string HistoryNodesText => HistoryNodes.Count > 0 ? $"历史 ({HistoryNodes.Count})" : "历史";
 
         private bool _isHistorySidebarOpen;
@@ -456,6 +487,38 @@ namespace Agent.View.ViewModels
         {
             get => _isHistorySidebarOpen;
             set => SetProperty(ref _isHistorySidebarOpen, value, nameof(IsHistorySidebarOpen));
+        }
+
+        /// <summary>
+        /// 右侧详情面板当前页签：0=任务进度，1=产物，2=对话历史，3=终端，4=浏览器。
+        /// </summary>
+        private int _selectedInspectorTabIndex;
+        public int SelectedInspectorTabIndex
+        {
+            get => _selectedInspectorTabIndex;
+            set
+            {
+                if (SetProperty(ref _selectedInspectorTabIndex, value, nameof(SelectedInspectorTabIndex)))
+                {
+                    OnPropertyChanged(nameof(InspectorTitleText));
+                }
+            }
+        }
+
+        public string InspectorTitleText
+        {
+            get
+            {
+                switch (_selectedInspectorTabIndex)
+                {
+                    case 0: return "任务进度";
+                    case 1: return "产物";
+                    case 2: return "对话历史";
+                    case 3: return "终端";
+                    case 4: return "浏览器";
+                    default: return "详情面板";
+                }
+            }
         }
 
         public string CurrentPendingRewindItemId
@@ -696,9 +759,20 @@ namespace Agent.View.ViewModels
             get
             {
                 var total = CurrentPlanSteps.Count;
-                if (total == 0) return string.Empty;
+                if (total == 0) return "0/0";
                 var completed = CurrentPlanSteps.Count(s => string.Equals(s.Status, "completed", StringComparison.OrdinalIgnoreCase));
-                return $"任务计划 {completed}/{total}";
+                return $"{completed}/{total}";
+            }
+        }
+
+        public double PlanProgressPercent
+        {
+            get
+            {
+                var total = CurrentPlanSteps.Count;
+                if (total == 0) return 0;
+                var completed = CurrentPlanSteps.Count(s => string.Equals(s.Status, "completed", StringComparison.OrdinalIgnoreCase));
+                return completed * 100.0 / total;
             }
         }
 
@@ -720,6 +794,9 @@ namespace Agent.View.ViewModels
         public ICommand UndoLastChangesCommand { get; }
         public ICommand ToggleApprovalModeCommand { get; }
         public ICommand ToggleHistorySidebarCommand { get; }
+        public ICommand OpenInspectorTabCommand { get; }
+        public ICommand OpenArtifactFileCommand { get; }
+        public ICommand OpenArtifactFolderCommand { get; }
         public ICommand JumpToHistoryNodeCommand { get; }
         public ICommand RewindToHistoryNodeCommand { get; }
         public ICommand CancelRewindCommand { get; }
@@ -1100,13 +1177,19 @@ namespace Agent.View.ViewModels
                         {
                             RefreshRunMetrics();
                             RefreshContextUsage();
+                            RefreshSessionArtifacts();
                         }
                         break;
 
                     case AgentEventType.PlanUpdated:
                         if (IsActiveSession(targetSession.Id))
                         {
+                            var hadPlan = CurrentPlanSteps.Count > 0;
                             ApplyPlanSteps(ev.PlanSteps);
+                            if (!hadPlan && CurrentPlanSteps.Count > 0)
+                            {
+                                SelectedInspectorTabIndex = 0;
+                            }
                         }
                         break;
                 }
@@ -1966,7 +2049,196 @@ namespace Agent.View.ViewModels
 
             OnPropertyChanged(nameof(HasHistoryNodes));
             OnPropertyChanged(nameof(HistoryNodesText));
+            RefreshSessionArtifacts();
             CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void OpenInspectorTab(object parameter)
+        {
+            var idx = 0;
+            if (parameter is int i)
+                idx = i;
+            else if (parameter != null && int.TryParse(parameter.ToString(), out var parsed))
+                idx = parsed;
+
+            if (idx < 0 || idx > 4)
+                idx = 0;
+
+            SelectedInspectorTabIndex = idx;
+            IsHistorySidebarOpen = true;
+        }
+
+        private void RefreshSessionArtifacts()
+        {
+            SessionArtifacts.Clear();
+            if (_currentSession != null && _sessionStates.TryGetValue(_currentSession.Id, out var state))
+            {
+                var map = new Dictionary<string, ArtifactItemViewModel>(StringComparer.OrdinalIgnoreCase);
+                var order = new List<string>();
+                string workspacePath;
+                lock (_currentSession.SyncRoot)
+                {
+                    workspacePath = _currentSession.WorkspacePath;
+                }
+
+                foreach (var item in state.DisplayItems)
+                {
+                    var tool = item as ToolCallItemViewModel;
+                    if (tool == null || string.IsNullOrWhiteSpace(tool.ToolName))
+                        continue;
+
+                    var extracted = TryExtractArtifact(tool, workspacePath);
+                    if (extracted == null)
+                        continue;
+
+                    if (!map.ContainsKey(extracted.Key))
+                    {
+                        order.Add(extracted.Key);
+                    }
+                    map[extracted.Key] = extracted;
+                }
+
+                for (var i = order.Count - 1; i >= 0; i--)
+                {
+                    SessionArtifacts.Add(map[order[i]]);
+                }
+            }
+            OnPropertyChanged(nameof(HasSessionArtifacts));
+            OnPropertyChanged(nameof(ArtifactsCountText));
+        }
+
+        private static ArtifactItemViewModel TryExtractArtifact(ToolCallItemViewModel tool, string workspacePath)
+        {
+            var name = tool.ToolName.Trim().ToLowerInvariant();
+            var argsJson = tool.ArgumentsJson ?? string.Empty;
+            var resultText = tool.Result ?? string.Empty;
+            var timeText = tool.SendAt.ToString("HH:mm:ss");
+
+            if (name == "write_file" || name == "edit_file")
+            {
+                var rawPath = TryReadJsonString(argsJson, "path");
+                if (string.IsNullOrWhiteSpace(rawPath))
+                    return null;
+
+                var fullPath = rawPath;
+                if (!Path.IsPathRooted(fullPath) && !string.IsNullOrWhiteSpace(workspacePath))
+                {
+                    try { fullPath = Path.GetFullPath(Path.Combine(workspacePath, rawPath)); } catch { }
+                }
+                return new ArtifactItemViewModel
+                {
+                    Key = "file:" + fullPath,
+                    Title = Path.GetFileName(fullPath),
+                    KindLabel = name == "write_file" ? "写入文件" : "编辑文件",
+                    FilePath = fullPath,
+                    Subtitle = fullPath,
+                    TimeText = timeText
+                };
+            }
+
+            if (name == "tia_export_block_sd" || name == "tia_export_scl_source" || name == "tia_export_block")
+            {
+                var exportedPath = TryReadJsonString(resultText, "s7dclPath");
+                if (string.IsNullOrWhiteSpace(exportedPath))
+                    exportedPath = TryReadJsonString(resultText, "exportPath");
+                var blockName = TryReadJsonString(argsJson, "block_name");
+                if (string.IsNullOrWhiteSpace(exportedPath) && string.IsNullOrWhiteSpace(blockName))
+                    return null;
+
+                return new ArtifactItemViewModel
+                {
+                    Key = "export:" + (!string.IsNullOrWhiteSpace(exportedPath) ? exportedPath : blockName),
+                    Title = !string.IsNullOrWhiteSpace(exportedPath) ? Path.GetFileName(exportedPath) : blockName,
+                    KindLabel = "PLC 导出",
+                    FilePath = exportedPath ?? string.Empty,
+                    Subtitle = !string.IsNullOrWhiteSpace(exportedPath) ? exportedPath : ("程序块：" + blockName),
+                    TimeText = timeText
+                };
+            }
+
+            if (name == "tia_import_block_sd" || name == "tia_import_scl_source" || name == "tia_import_block")
+            {
+                var block = TryReadJsonString(resultText, "targetBlockName");
+                if (string.IsNullOrWhiteSpace(block))
+                    block = TryReadJsonString(resultText, "fileName");
+                if (string.IsNullOrWhiteSpace(block))
+                    block = TryReadJsonString(argsJson, "block_name");
+                if (string.IsNullOrWhiteSpace(block))
+                    block = TryReadJsonString(argsJson, "source_name");
+                if (string.IsNullOrWhiteSpace(block))
+                    block = Path.GetFileNameWithoutExtension(TryReadJsonString(argsJson, "xml_path") ?? TryReadJsonString(argsJson, "s7dcl_path") ?? string.Empty);
+                if (string.IsNullOrWhiteSpace(block))
+                    return null;
+
+                var plc = TryReadJsonString(resultText, "plc");
+                return new ArtifactItemViewModel
+                {
+                    Key = "plcblock:" + plc + ":" + block,
+                    Title = block,
+                    KindLabel = name == "tia_import_block_sd" ? "LAD/SD 块" : (name == "tia_import_scl_source" ? "SCL 块" : "XML 块"),
+                    FilePath = TryReadJsonString(argsJson, "s7dcl_path") ?? TryReadJsonString(argsJson, "scl_path") ?? TryReadJsonString(argsJson, "xml_path") ?? string.Empty,
+                    Subtitle = string.IsNullOrWhiteSpace(plc) ? "已写入 TIA 项目" : $"已写入 {plc}",
+                    TimeText = timeText
+                };
+            }
+
+            return null;
+        }
+
+        private static string TryReadJsonString(string json, string propertyName)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return string.Empty;
+            try
+            {
+                var trimmed = json.Trim();
+                if (!trimmed.StartsWith("{", StringComparison.Ordinal))
+                    return string.Empty;
+                var obj = Newtonsoft.Json.Linq.JObject.Parse(trimmed);
+                return (string)obj[propertyName] ?? string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private void OpenArtifactFile(ArtifactItemViewModel item)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.FilePath))
+                return;
+            try
+            {
+                if (File.Exists(item.FilePath) || Directory.Exists(item.FilePath))
+                {
+                    Process.Start(new ProcessStartInfo(item.FilePath) { UseShellExecute = true });
+                }
+            }
+            catch
+            {
+                // 忽略打开文件失败
+            }
+        }
+
+        private void OpenArtifactFolder(ArtifactItemViewModel item)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.FilePath))
+                return;
+            try
+            {
+                if (File.Exists(item.FilePath))
+                {
+                    Process.Start("explorer.exe", $"/select,\"{item.FilePath}\"");
+                }
+                else if (Directory.Exists(item.FilePath))
+                {
+                    Process.Start(new ProcessStartInfo(item.FilePath) { UseShellExecute = true });
+                }
+            }
+            catch
+            {
+                // 忽略打开目录失败
+            }
         }
 
         private void SyncPendingRewindUi(SessionRuntimeState state)
@@ -2425,20 +2697,22 @@ namespace Agent.View.ViewModels
             {
                 ContextUsagePercent = 0;
                 ContextRingArcGeometry = Geometry.Empty;
-                ContextPercentLabel = "0%";
+                ContextPercentLabel = "null";
                 ContextUsageLevel = 0;
-                ContextUsageText = $"0 / {maxLabel}";
-                ContextTotalConsumedText = "0 tokens";
-                ContextPopupSummary = $"等待服务商首次回复后统计 · 已加载 {breakdown.ToolCount} 个工具/技能";
-                ContextUsageToolTip = $"等待服务商响应（上限 {maxLabel}，{sourceLabel}）· 点击查看详情";
+                ContextUsageText = "null";
+                ContextWindowText = $"null / {maxLabel} tokens";
+                ModelUsageSummaryText = "null";
+                ContextTotalConsumedText = "null";
+                ContextPopupSummary = $"尚未发起对话请求 · 已加载 {breakdown.ToolCount} 个工具/技能";
+                ContextUsageToolTip = $"尚未发起请求（上下文：null · 模型上限 {maxLabel} tokens）· 点击查看详情";
 
                 ContextBreakdownItems.Clear();
-                AddBreakdownRow("系统提示与规则", 0, maxTokens);
-                AddBreakdownRow("工具与技能定义", 0, maxTokens);
-                AddBreakdownRow("早期压缩摘要", 0, maxTokens);
-                AddBreakdownRow("用户消息（含图片）", 0, maxTokens);
-                AddBreakdownRow("助手回复与调用", 0, maxTokens);
-                AddBreakdownRow("工具返回结果", 0, maxTokens);
+                AddNullBreakdownRow("系统提示与规则");
+                AddNullBreakdownRow("工具与技能定义");
+                AddNullBreakdownRow("早期压缩摘要");
+                AddNullBreakdownRow("用户消息（含图片）");
+                AddNullBreakdownRow("助手回复与调用");
+                AddNullBreakdownRow("工具返回结果");
                 return;
             }
 
@@ -2451,22 +2725,45 @@ namespace Agent.View.ViewModels
             ContextPercentLabel = $"{Math.Round(percent):0}%";
             ContextUsageLevel = percent >= 90.0 ? 2 : (percent >= 75.0 ? 1 : 0);
 
-            ContextUsageText = displayTokens >= 1000
-                ? $"{displayTokens / 1000.0:0.0}k / {maxLabel}"
-                : $"{displayTokens} / {maxLabel}";
+            // 上下文体积（严格使用 B / KB / MB 单位，不与模型 tokens 混淆）
+            var totalBytes = Math.Max(0L, breakdown.TotalContextBytes);
+            ContextUsageText = FormatByteSize(totalBytes);
 
-            ContextTotalConsumedText = FormatTotalTokens(totalConsumed);
-            ContextUsageToolTip = lastPromptTokens > 0
-                ? $"上下文已用 {ContextPercentLabel}（输入 {lastPromptTokens} / 输出 {lastCompletionTokens} tokens，上限 {maxLabel}）· 点击查看明细"
-                : $"上下文已用 {ContextPercentLabel}（本地估算约 {displayTokens} tokens，上限 {maxLabel}）· 点击查看明细";
+            // 模型用量（严格使用 tokens 单位）
+            ContextWindowText = $"{FormatCompactTokens(displayTokens)} / {maxLabel} tokens";
+            ModelUsageSummaryText = lastPromptTokens > 0
+                ? $"输入 {FormatCompactTokens(lastPromptTokens)} / 输出 {FormatCompactTokens(lastCompletionTokens)} tokens"
+                : $"估算 {FormatCompactTokens(displayTokens)} tokens";
+            ContextTotalConsumedText = totalConsumed > 0 ? FormatTotalTokens(totalConsumed) : "null";
+
+            ContextUsageToolTip = $"上下文体积：{ContextUsageText} · 模型用量：{ContextWindowText}（{ContextPercentLabel}）· 点击查看详情";
 
             ContextBreakdownItems.Clear();
-            AddBreakdownRow("系统提示与规则", breakdown.SystemAndRulesTokens, maxTokens);
-            AddBreakdownRow("工具与技能定义", breakdown.ToolsTokens, maxTokens);
-            AddBreakdownRow("早期压缩摘要", breakdown.SummaryTokens, maxTokens);
-            AddBreakdownRow("用户消息（含图片）", breakdown.UserMessageTokens, maxTokens);
-            AddBreakdownRow("助手回复与调用", breakdown.AssistantMessageTokens, maxTokens);
-            AddBreakdownRow("工具返回结果", breakdown.ToolResultTokens, maxTokens);
+            var denomBytes = Math.Max(1L, totalBytes);
+            AddByteBreakdownRow("系统提示与规则", breakdown.SystemAndRulesBytes, denomBytes);
+            AddByteBreakdownRow("工具与技能定义", breakdown.ToolsBytes, denomBytes);
+            AddByteBreakdownRow("早期压缩摘要", breakdown.SummaryBytes, denomBytes);
+            AddByteBreakdownRow("用户消息（含图片）", breakdown.UserMessageBytes, denomBytes);
+            AddByteBreakdownRow("助手回复与调用", breakdown.AssistantMessageBytes, denomBytes);
+            AddByteBreakdownRow("工具返回结果", breakdown.ToolResultBytes, denomBytes);
+        }
+
+        private static string FormatByteSize(long bytes)
+        {
+            if (bytes < 1024)
+                return $"{bytes} B";
+            if (bytes < 1024L * 1024L)
+                return $"{bytes / 1024.0:0.1} KB";
+            return $"{bytes / (1024.0 * 1024.0):0.2} MB";
+        }
+
+        private static string FormatCompactTokens(int tokens)
+        {
+            if (tokens >= 1000000)
+                return $"{tokens / 1000000.0:0.2}M";
+            if (tokens >= 1000)
+                return $"{tokens / 1000.0:0.1}k";
+            return tokens.ToString();
         }
 
         private static string FormatTotalTokens(long tokens)
@@ -2478,13 +2775,24 @@ namespace Agent.View.ViewModels
             return $"{tokens} tokens";
         }
 
-        private void AddBreakdownRow(string label, int tokens, int maxTokens)
+        private void AddNullBreakdownRow(string label)
         {
-            var pct = Math.Min(100.0, tokens * 100.0 / Math.Max(1, maxTokens));
             ContextBreakdownItems.Add(new ContextBreakdownItemViewModel
             {
                 Label = label,
-                TokensText = tokens >= 1000 ? $"{tokens / 1000.0:0.1}k" : tokens.ToString(),
+                TokensText = "null",
+                PercentText = "null",
+                BarPercent = 0
+            });
+        }
+
+        private void AddByteBreakdownRow(string label, long bytes, long totalBytes)
+        {
+            var pct = Math.Min(100.0, bytes * 100.0 / Math.Max(1L, totalBytes));
+            ContextBreakdownItems.Add(new ContextBreakdownItemViewModel
+            {
+                Label = label,
+                TokensText = FormatByteSize(bytes),
                 PercentText = pct >= 0.1 ? $"{pct:0.1}%" : "0%",
                 BarPercent = pct
             });
@@ -2578,6 +2886,7 @@ namespace Agent.View.ViewModels
             }
             OnPropertyChanged(nameof(HasCurrentPlan));
             OnPropertyChanged(nameof(PlanProgressText));
+            OnPropertyChanged(nameof(PlanProgressPercent));
         }
 
         private bool CanCompactCurrentSession()

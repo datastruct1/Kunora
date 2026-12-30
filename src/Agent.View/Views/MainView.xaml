@@ -119,14 +119,14 @@
                     </StackPanel>
                 </Button>
 
-                <!-- 右侧对话历史栏开关 -->
+                <!-- 右侧详情面板下拉按钮（点击任意一项展开右侧边栏并定位至对应页签） -->
                 <Button
-                    Command="{Binding ToggleHistorySidebarCommand}"
-                    Width="28"
+                    x:Name="InspectorMenuButton"
+                    Click="InspectorMenuButton_Click"
                     Height="26"
                     MinHeight="26"
-                    Padding="0"
-                    ToolTip="展开 / 收起右侧对话历史">
+                    Padding="8,0"
+                    ToolTip="打开详情面板（任务进度、产物、对话历史、终端、浏览器）">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Style.Triggers>
@@ -136,14 +136,60 @@
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
-                    <Path
-                        Data="M 1.5,2.5 L 12.5,2.5 L 12.5,11.5 L 1.5,11.5 Z M 9,2.5 L 9,11.5"
-                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                        StrokeThickness="1.25"
-                        StrokeLineJoin="Round"
-                        Stretch="Uniform"
-                        Width="14"
-                        Height="12"/>
+                    <Button.ContextMenu>
+                        <ContextMenu Placement="Bottom">
+                            <MenuItem
+                                Header="任务进度"
+                                Command="{Binding OpenInspectorTabCommand}"
+                                CommandParameter="0"/>
+                            <MenuItem
+                                Header="产物"
+                                Command="{Binding OpenInspectorTabCommand}"
+                                CommandParameter="1"/>
+                            <MenuItem
+                                Header="对话历史"
+                                Command="{Binding OpenInspectorTabCommand}"
+                                CommandParameter="2"/>
+                            <Separator/>
+                            <MenuItem
+                                Header="终端（预留）"
+                                Command="{Binding OpenInspectorTabCommand}"
+                                CommandParameter="3"/>
+                            <MenuItem
+                                Header="浏览器（预留）"
+                                Command="{Binding OpenInspectorTabCommand}"
+                                CommandParameter="4"/>
+                            <Separator/>
+                            <MenuItem
+                                Header="展开 / 收起右侧边栏"
+                                Command="{Binding ToggleHistorySidebarCommand}"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path
+                            Data="M 1.5,2.5 L 12.5,2.5 L 12.5,11.5 L 1.5,11.5 Z M 9,2.5 L 9,11.5"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.25"
+                            StrokeLineJoin="Round"
+                            Stretch="Uniform"
+                            Width="13"
+                            Height="11"
+                            Margin="0,0,5,0"
+                            VerticalAlignment="Center"/>
+                        <TextBlock Text="详情面板" VerticalAlignment="Center"/>
+                        <Path
+                            Data="M 2,3.5 L 5,6.5 L 8,3.5"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            StrokeThickness="1.2"
+                            StrokeStartLineCap="Round"
+                            StrokeEndLineCap="Round"
+                            StrokeLineJoin="Round"
+                            Stretch="Uniform"
+                            Width="7"
+                            Height="5"
+                            Margin="4,1,0,0"
+                            VerticalAlignment="Center"/>
+                    </StackPanel>
                 </Button>
 
                 <Border
@@ -1150,7 +1196,7 @@
                                             <DockPanel LastChildFill="False" Margin="0,0,0,8">
                                                 <TextBlock
                                                     DockPanel.Dock="Left"
-                                                    Text="上下文构成详情"
+                                                    Text="上下文与模型用量"
                                                     FontSize="{DynamicResource FontSizeSmall}"
                                                     FontWeight="SemiBold"
                                                     Foreground="{DynamicResource TextPrimaryBrush}"
@@ -1170,77 +1216,109 @@
                                                 </Border>
                                             </DockPanel>
 
-                                            <!-- 顶部累计消耗总 Token 栏 -->
+                                            <!-- 区块 1：模型用量（严格以 tokens 为单位） -->
                                             <Border
                                                 Background="{DynamicResource SurfaceSecondaryBrush}"
                                                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                                                 BorderThickness="1"
                                                 CornerRadius="{DynamicResource RadiusSm}"
-                                                Padding="8,5"
-                                                Margin="0,0,0,8">
-                                                <DockPanel LastChildFill="False">
-                                                    <TextBlock
-                                                        DockPanel.Dock="Left"
-                                                        Text="累计消耗总 Token"
-                                                        FontSize="11"
-                                                        Foreground="{DynamicResource TextSecondaryBrush}"
-                                                        VerticalAlignment="Center"/>
-                                                    <TextBlock
-                                                        DockPanel.Dock="Right"
-                                                        Text="{Binding ContextTotalConsumedText}"
-                                                        FontFamily="{DynamicResource FontFamilyMono}"
-                                                        FontSize="11.5"
-                                                        FontWeight="SemiBold"
-                                                        Foreground="{DynamicResource AccentTextBrush}"
-                                                        VerticalAlignment="Center"/>
-                                                </DockPanel>
+                                                Padding="9,7"
+                                                Margin="0,0,0,10">
+                                                <StackPanel>
+                                                    <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                                        <TextBlock
+                                                            DockPanel.Dock="Left"
+                                                            Text="模型用量（tokens）"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                        <TextBlock
+                                                            DockPanel.Dock="Right"
+                                                            Text="{Binding ContextPercentLabel}"
+                                                            FontFamily="{DynamicResource FontFamilyMono}"
+                                                            FontSize="11"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{DynamicResource AccentTextBrush}"/>
+                                                    </DockPanel>
+
+                                                    <DockPanel LastChildFill="False" Margin="0,0,0,3">
+                                                        <TextBlock DockPanel.Dock="Left" Text="窗口占用" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                        <TextBlock
+                                                            DockPanel.Dock="Right"
+                                                            Text="{Binding ContextWindowText}"
+                                                            FontFamily="{DynamicResource FontFamilyMono}"
+                                                            FontSize="10.5"
+                                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    </DockPanel>
+
+                                                    <DockPanel LastChildFill="False" Margin="0,0,0,3">
+                                                        <TextBlock DockPanel.Dock="Left" Text="最近请求" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                        <TextBlock
+                                                            DockPanel.Dock="Right"
+                                                            Text="{Binding ModelUsageSummaryText}"
+                                                            FontFamily="{DynamicResource FontFamilyMono}"
+                                                            FontSize="10.5"
+                                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    </DockPanel>
+
+                                                    <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                                                        <TextBlock DockPanel.Dock="Left" Text="累计消耗" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                        <TextBlock
+                                                            DockPanel.Dock="Right"
+                                                            Text="{Binding ContextTotalConsumedText}"
+                                                            FontFamily="{DynamicResource FontFamilyMono}"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{DynamicResource AccentTextBrush}"/>
+                                                    </DockPanel>
+
+                                                    <ProgressBar
+                                                        Height="4"
+                                                        Minimum="0"
+                                                        Maximum="100"
+                                                        Value="{Binding ContextUsagePercent, Mode=OneWay}"
+                                                        Background="{DynamicResource BorderSubtleBrush}"
+                                                        BorderThickness="0">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar">
+                                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding ContextUsageLevel}" Value="1">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource StatusWarningBrush}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding ContextUsageLevel}" Value="2">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource StatusDangerBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
+                                                </StackPanel>
                                             </Border>
 
+                                            <!-- 区块 2：上下文体积（严格以 B / KB / MB 为单位） -->
                                             <DockPanel LastChildFill="False" Margin="0,0,0,4">
                                                 <TextBlock
                                                     DockPanel.Dock="Left"
-                                                    Text="{Binding ContextUsageText}"
-                                                    FontFamily="{DynamicResource FontFamilyMono}"
-                                                    FontSize="12"
+                                                    Text="上下文体积（B / KB / MB）"
+                                                    FontSize="11"
                                                     FontWeight="SemiBold"
-                                                    Foreground="{DynamicResource AccentTextBrush}"/>
+                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                                                 <TextBlock
                                                     DockPanel.Dock="Right"
-                                                    Text="{Binding ContextPercentLabel}"
+                                                    Text="{Binding ContextUsageText}"
                                                     FontFamily="{DynamicResource FontFamilyMono}"
                                                     FontSize="11.5"
-                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource AccentTextBrush}"/>
                                             </DockPanel>
-
-                                            <ProgressBar
-                                                Height="5"
-                                                Minimum="0"
-                                                Maximum="100"
-                                                Value="{Binding ContextUsagePercent, Mode=OneWay}"
-                                                Background="{DynamicResource BorderSubtleBrush}"
-                                                BorderThickness="0"
-                                                Margin="0,0,0,8">
-                                                <ProgressBar.Style>
-                                                    <Style TargetType="ProgressBar">
-                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding ContextUsageLevel}" Value="1">
-                                                                <Setter Property="Foreground" Value="{DynamicResource StatusWarningBrush}"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding ContextUsageLevel}" Value="2">
-                                                                <Setter Property="Foreground" Value="{DynamicResource StatusDangerBrush}"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </ProgressBar.Style>
-                                            </ProgressBar>
 
                                             <TextBlock
                                                 Text="{Binding ContextPopupSummary}"
                                                 FontSize="10.5"
                                                 Foreground="{DynamicResource TextMutedBrush}"
                                                 TextWrapping="Wrap"
-                                                Margin="0,0,0,10"/>
+                                                Margin="0,0,0,8"/>
 
                                             <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,8"/>
 
@@ -1422,7 +1500,7 @@
         </Border>
             </Grid>
 
-            <!-- 右侧可折叠对话历史侧边栏 -->
+            <!-- 右侧多功能详情边栏（全屏默认展开，小窗默认折叠；含任务进度、产物、对话历史、终端、浏览器） -->
             <Border
                 x:Name="HistorySidebar"
                 Grid.Column="2"
@@ -1440,50 +1518,33 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <!-- 标题栏 -->
+                    <!-- 顶栏：当前模块名称 + 收起按钮 -->
                     <Border
                         Grid.Row="0"
                         BorderBrush="{DynamicResource BorderSubtleBrush}"
                         BorderThickness="0,0,0,1"
-                        Padding="12,10,8,10">
+                        Padding="12,9,8,9">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock
                                 Grid.Column="0"
-                                Text="对话历史"
+                                Text="{Binding InspectorTitleText}"
                                 FontSize="{DynamicResource FontSizeSmall}"
                                 FontWeight="SemiBold"
                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                 VerticalAlignment="Center"/>
-                            <Border
-                                Grid.Column="1"
-                                Background="{DynamicResource AccentSoftBrush}"
-                                BorderBrush="{DynamicResource AccentBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="{DynamicResource RadiusSm}"
-                                Padding="6,1"
-                                Margin="6,0"
-                                VerticalAlignment="Center">
-                                <TextBlock
-                                    Text="{Binding HistoryNodes.Count, StringFormat={}{0} 轮}"
-                                    FontFamily="{DynamicResource FontFamilyMono}"
-                                    FontSize="10.5"
-                                    FontWeight="SemiBold"
-                                    Foreground="{DynamicResource AccentTextBrush}"/>
-                            </Border>
                             <Button
-                                Grid.Column="2"
+                                Grid.Column="1"
                                 Style="{StaticResource GhostButton}"
                                 Command="{Binding ToggleHistorySidebarCommand}"
                                 Width="24"
                                 Height="24"
                                 MinHeight="24"
                                 Padding="0"
-                                ToolTip="收起对话历史">
+                                ToolTip="收起详情面板">
                                 <Path
                                     Data="M 2.5,2.5 L 9.5,9.5 M 9.5,2.5 L 2.5,9.5"
                                     Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -1496,197 +1557,673 @@
                         </Grid>
                     </Border>
 
-                    <!-- 提示文案 -->
+                    <!-- 5 页签切换栏：任务 / 产物 / 历史 / 终端 / 浏览器 -->
                     <Border
                         Grid.Row="1"
-                        Padding="12,7"
                         BorderBrush="{DynamicResource BorderSubtleBrush}"
-                        BorderThickness="0,0,0,1">
-                        <TextBlock
-                            Text="点击节点定位 · 点 ↩ 准备重发（发送前不删历史）"
-                            FontSize="10.5"
-                            Foreground="{DynamicResource TextMutedBrush}"
-                            TextWrapping="Wrap"/>
+                        BorderThickness="0,0,0,1"
+                        Padding="6,5">
+                        <ListBox
+                            SelectedIndex="{Binding SelectedInspectorTabIndex, Mode=TwoWay}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                            FocusVisualStyle="{x:Null}">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="5"/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="2,5"/>
+                                    <Setter Property="Margin" Value="1,0"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                    <Setter Property="Cursor" Value="Hand"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border
+                                                    x:Name="TabPill"
+                                                    Background="Transparent"
+                                                    BorderBrush="Transparent"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{DynamicResource RadiusSm}"
+                                                    Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="TabPill" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="TabPill" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                        <Setter TargetName="TabPill" Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBoxItem ToolTip="Agent 自动拆分的子任务进度">
+                                <TextBlock Text="任务" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </ListBoxItem>
+                            <ListBoxItem ToolTip="本会话生成的文件与 PLC 块产物">
+                                <TextBlock Text="产物" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </ListBoxItem>
+                            <ListBoxItem ToolTip="按轮次查看对话历史与回溯">
+                                <TextBlock Text="历史" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </ListBoxItem>
+                            <ListBoxItem ToolTip="集成终端（预留）">
+                                <TextBlock Text="终端" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </ListBoxItem>
+                            <ListBoxItem ToolTip="内置浏览器（预留）">
+                                <TextBlock Text="浏览器" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </ListBoxItem>
+                        </ListBox>
                     </Border>
 
-                    <!-- 空状态 -->
-                    <TextBlock
-                        Grid.Row="2"
-                        Text="发送消息后，将在此按轮次记录历史节点，随时可定位或回溯重发。"
-                        FontSize="{DynamicResource FontSizeCaption}"
-                        Foreground="{DynamicResource TextMutedBrush}"
-                        TextWrapping="Wrap"
-                        LineHeight="20"
-                        Margin="16,20"
-                        VerticalAlignment="Top">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Visible"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding HasHistoryNodes}" Value="True">
+                    <!-- 内容区（5 个视图按 SelectedInspectorTabIndex 切换） -->
+                    <Grid Grid.Row="2">
+                        <!-- Tab 0：任务进度 -->
+                        <Grid>
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedInspectorTabIndex}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- 总进度条 -->
+                            <Border
+                                Grid.Row="0"
+                                Padding="12,9"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="0,0,0,1">
+                                <Border.Style>
+                                    <Style TargetType="Border">
                                         <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasCurrentPlan}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                                        <TextBlock
+                                            DockPanel.Dock="Left"
+                                            Text="子任务完成进度"
+                                            FontSize="11"
+                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        <TextBlock
+                                            DockPanel.Dock="Right"
+                                            Text="{Binding PlanProgressText}"
+                                            FontFamily="{DynamicResource FontFamilyMono}"
+                                            FontSize="11"
+                                            FontWeight="SemiBold"
+                                            Foreground="{DynamicResource AccentTextBrush}"/>
+                                    </DockPanel>
+                                    <ProgressBar
+                                        Height="5"
+                                        Minimum="0"
+                                        Maximum="100"
+                                        Value="{Binding PlanProgressPercent, Mode=OneWay}"
+                                        Foreground="{DynamicResource AccentBrush}"
+                                        Background="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="0"/>
+                                </StackPanel>
+                            </Border>
 
-                    <!-- 历史节点列表 -->
-                    <ScrollViewer
-                        Grid.Row="2"
-                        VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled">
-                        <ScrollViewer.Style>
-                            <Style TargetType="ScrollViewer">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding HasHistoryNodes}" Value="True">
+                            <!-- 空状态 -->
+                            <TextBlock
+                                Grid.Row="1"
+                                Text="发送多步骤任务后，Agent 会自动拆分为有序子任务并在此实时更新执行进度。"
+                                FontSize="{DynamicResource FontSizeCaption}"
+                                Foreground="{DynamicResource TextMutedBrush}"
+                                TextWrapping="Wrap"
+                                LineHeight="20"
+                                Margin="16,20"
+                                VerticalAlignment="Top">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ScrollViewer.Style>
-                        <ItemsControl ItemsSource="{Binding HistoryNodes}" Margin="8,8,6,10">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border
-                                        Background="{DynamicResource SurfacePrimaryBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="{DynamicResource RadiusSm}"
-                                        Padding="6,5"
-                                        Margin="0,0,0,6">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsPendingRewindTarget}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBrush}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasCurrentPlan}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
 
-                                            <Button
-                                                Grid.Column="0"
-                                                Style="{StaticResource GhostButton}"
-                                                Command="{Binding DataContext.JumpToHistoryNodeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                CommandParameter="{Binding}"
-                                                ToolTip="{Binding FullText}"
-                                                HorizontalContentAlignment="Stretch"
-                                                VerticalContentAlignment="Center"
-                                                Height="Auto"
-                                                MinHeight="40"
-                                                Padding="5,4">
+                            <!-- 子任务清单 -->
+                            <ScrollViewer
+                                Grid.Row="1"
+                                VerticalScrollBarVisibility="Auto"
+                                HorizontalScrollBarVisibility="Disabled">
+                                <ScrollViewer.Style>
+                                    <Style TargetType="ScrollViewer">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasCurrentPlan}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ScrollViewer.Style>
+                                <ItemsControl ItemsSource="{Binding CurrentPlanSteps}" Margin="8,8,6,12">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border
+                                                Background="{DynamicResource SurfacePrimaryBrush}"
+                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="{DynamicResource RadiusSm}"
+                                                Padding="10,8"
+                                                Margin="0,0,0,6">
                                                 <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                    </Grid.RowDefinitions>
-                                                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,3">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock
+                                                        Grid.Column="0"
+                                                        FontSize="12"
+                                                        FontWeight="Bold"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Top">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text" Value="○"/>
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="in_progress">
+                                                                        <Setter Property="Text" Value="●"/>
+                                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="completed">
+                                                                        <Setter Property="Text" Value="✓"/>
+                                                                        <Setter Property="Foreground" Value="{DynamicResource StatusSuccessBrush}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="skipped">
+                                                                        <Setter Property="Text" Value="–"/>
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock
+                                                        Grid.Column="1"
+                                                        Text="{Binding Title}"
+                                                        FontSize="{DynamicResource FontSizeCaption}"
+                                                        TextWrapping="Wrap"
+                                                        LineHeight="17">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="in_progress">
+                                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="completed">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="skipped">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+
+                        <!-- Tab 1：产物清单 -->
+                        <Grid>
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedInspectorTabIndex}" Value="1">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <Border
+                                Grid.Row="0"
+                                Padding="12,7"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="0,0,0,1">
+                                <DockPanel LastChildFill="False">
+                                    <TextBlock DockPanel.Dock="Left" Text="本会话文件与 PLC 产物" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding ArtifactsCountText}" FontFamily="{DynamicResource FontFamilyMono}" FontSize="10.5" Foreground="{DynamicResource AccentTextBrush}"/>
+                                </DockPanel>
+                            </Border>
+
+                            <TextBlock
+                                Grid.Row="1"
+                                Text="当 Agent 写入/编辑文件、导出源码或生成 PLC 程序块时，所有产物都会自动汇总在此，支持一键定位打开。"
+                                FontSize="{DynamicResource FontSizeCaption}"
+                                Foreground="{DynamicResource TextMutedBrush}"
+                                TextWrapping="Wrap"
+                                LineHeight="20"
+                                Margin="16,20"
+                                VerticalAlignment="Top">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasSessionArtifacts}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+
+                            <ScrollViewer
+                                Grid.Row="1"
+                                VerticalScrollBarVisibility="Auto"
+                                HorizontalScrollBarVisibility="Disabled">
+                                <ScrollViewer.Style>
+                                    <Style TargetType="ScrollViewer">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasSessionArtifacts}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ScrollViewer.Style>
+                                <ItemsControl ItemsSource="{Binding SessionArtifacts}" Margin="8,8,6,12">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border
+                                                Background="{DynamicResource SurfacePrimaryBrush}"
+                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="{DynamicResource RadiusSm}"
+                                                Padding="10,8"
+                                                Margin="0,0,0,6">
+                                                <StackPanel>
+                                                    <DockPanel LastChildFill="False" Margin="0,0,0,3">
+                                                        <Border
+                                                            DockPanel.Dock="Left"
+                                                            Background="{DynamicResource AccentSoftBrush}"
+                                                            BorderBrush="{DynamicResource AccentBorderBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="3"
+                                                            Padding="5,1"
+                                                            Margin="0,0,6,0">
+                                                            <TextBlock Text="{Binding KindLabel}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}"/>
+                                                        </Border>
                                                         <TextBlock
-                                                            Text="{Binding TurnLabel}"
-                                                            FontFamily="{DynamicResource FontFamilyMono}"
-                                                            FontSize="10.5"
-                                                            FontWeight="SemiBold"
-                                                            Foreground="{DynamicResource AccentTextBrush}"
-                                                            VerticalAlignment="Center"/>
-                                                        <TextBlock
+                                                            DockPanel.Dock="Right"
                                                             Text="{Binding TimeText}"
                                                             FontFamily="{DynamicResource FontFamilyMono}"
                                                             FontSize="10"
                                                             Foreground="{DynamicResource TextMutedBrush}"
-                                                            Margin="6,0,0,0"
                                                             VerticalAlignment="Center"/>
-                                                        <TextBlock
-                                                            Text="待回溯"
-                                                            FontSize="10"
-                                                            FontWeight="SemiBold"
-                                                            Foreground="{DynamicResource StatusWarningBrush}"
-                                                            Margin="6,0,0,0"
-                                                            VerticalAlignment="Center">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock">
-                                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsPendingRewindTarget}" Value="True">
-                                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                        </TextBlock>
-                                                    </StackPanel>
+                                                    </DockPanel>
                                                     <TextBlock
-                                                        Grid.Row="1"
-                                                        Text="{Binding Preview}"
+                                                        Text="{Binding Title}"
                                                         FontSize="{DynamicResource FontSizeCaption}"
+                                                        FontWeight="SemiBold"
                                                         Foreground="{DynamicResource TextPrimaryBrush}"
                                                         TextTrimming="CharacterEllipsis"
-                                                        LineHeight="16"/>
-                                                </Grid>
-                                            </Button>
-
-                                            <!-- 常规态：准备回溯 -->
-                                            <Button
-                                                Grid.Column="1"
-                                                Command="{Binding DataContext.RewindToHistoryNodeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                CommandParameter="{Binding}"
-                                                Content="↩"
-                                                FontSize="12"
-                                                Width="24"
-                                                Height="24"
-                                                MinHeight="24"
-                                                Padding="0"
-                                                Margin="4,0,0,0"
-                                                VerticalAlignment="Center"
-                                                ToolTip="准备从此轮重新开始（发送后才覆盖后续历史）">
-                                                <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsPendingRewindTarget}" Value="True">
+                                                        ToolTip="{Binding Subtitle}"/>
+                                                    <TextBlock
+                                                        Text="{Binding Subtitle}"
+                                                        FontSize="10.5"
+                                                        Foreground="{DynamicResource TextMutedBrush}"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        Margin="0,2,0,0"
+                                                        ToolTip="{Binding Subtitle}"/>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                        <StackPanel.Style>
+                                                            <Style TargetType="StackPanel">
                                                                 <Setter Property="Visibility" Value="Collapsed"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding CanOpenFile}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </StackPanel.Style>
+                                                        <Button
+                                                            Style="{StaticResource GhostButton}"
+                                                            Command="{Binding DataContext.OpenArtifactFileCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="打开"
+                                                            FontSize="10.5"
+                                                            Height="22"
+                                                            MinHeight="22"
+                                                            Padding="6,0"
+                                                            Margin="0,0,4,0"/>
+                                                        <Button
+                                                            Style="{StaticResource GhostButton}"
+                                                            Command="{Binding DataContext.OpenArtifactFolderCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="定位目录"
+                                                            FontSize="10.5"
+                                                            Height="22"
+                                                            MinHeight="22"
+                                                            Padding="6,0"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
 
-                                            <!-- 预回溯态：取消回溯 -->
-                                            <Button
-                                                Grid.Column="1"
-                                                Command="{Binding DataContext.CancelRewindCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                Content="取消"
-                                                FontSize="10.5"
-                                                Height="22"
-                                                MinHeight="22"
-                                                Padding="6,0"
-                                                Margin="4,0,0,0"
-                                                Foreground="{DynamicResource StatusWarningBrush}"
-                                                VerticalAlignment="Center"
-                                                ToolTip="取消回溯，完整保留现有历史">
-                                                <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <!-- Tab 2：对话历史 -->
+                        <Grid>
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedInspectorTabIndex}" Value="2">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- 提示文案 -->
+                            <Border
+                                Grid.Row="0"
+                                Padding="12,7"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="0,0,0,1">
+                                <DockPanel LastChildFill="False">
+                                    <TextBlock
+                                        DockPanel.Dock="Left"
+                                        Text="点击定位 · 点 ↩ 准备重发"
+                                        FontSize="10.5"
+                                        Foreground="{DynamicResource TextMutedBrush}"/>
+                                    <TextBlock
+                                        DockPanel.Dock="Right"
+                                        Text="{Binding HistoryNodes.Count, StringFormat={}{0} 轮}"
+                                        FontFamily="{DynamicResource FontFamilyMono}"
+                                        FontSize="10.5"
+                                        Foreground="{DynamicResource AccentTextBrush}"/>
+                                </DockPanel>
+                            </Border>
+
+                            <!-- 空状态 -->
+                            <TextBlock
+                                Grid.Row="1"
+                                Text="发送消息后，将在此按轮次记录历史节点，随时可定位或回溯重发。"
+                                FontSize="{DynamicResource FontSizeCaption}"
+                                Foreground="{DynamicResource TextMutedBrush}"
+                                TextWrapping="Wrap"
+                                LineHeight="20"
+                                Margin="16,20"
+                                VerticalAlignment="Top">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasHistoryNodes}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+
+                            <!-- 历史节点列表 -->
+                            <ScrollViewer
+                                Grid.Row="1"
+                                VerticalScrollBarVisibility="Auto"
+                                HorizontalScrollBarVisibility="Disabled">
+                                <ScrollViewer.Style>
+                                    <Style TargetType="ScrollViewer">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasHistoryNodes}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ScrollViewer.Style>
+                                <ItemsControl ItemsSource="{Binding HistoryNodes}" Margin="8,8,6,10">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border
+                                                Background="{DynamicResource SurfacePrimaryBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="{DynamicResource RadiusSm}"
+                                                Padding="6,5"
+                                                Margin="0,0,0,6">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsPendingRewindTarget}" Value="True">
-                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBrush}"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </Button.Style>
-                                            </Button>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
+                                                </Border.Style>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <Button
+                                                        Grid.Column="0"
+                                                        Style="{StaticResource GhostButton}"
+                                                        Command="{Binding DataContext.JumpToHistoryNodeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="{Binding FullText}"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        VerticalContentAlignment="Center"
+                                                        Height="Auto"
+                                                        MinHeight="40"
+                                                        Padding="5,4">
+                                                        <Grid>
+                                                            <Grid.RowDefinitions>
+                                                                <RowDefinition Height="Auto"/>
+                                                                <RowDefinition Height="Auto"/>
+                                                            </Grid.RowDefinitions>
+                                                            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,3">
+                                                                <TextBlock
+                                                                    Text="{Binding TurnLabel}"
+                                                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                                                    FontSize="10.5"
+                                                                    FontWeight="SemiBold"
+                                                                    Foreground="{DynamicResource AccentTextBrush}"
+                                                                    VerticalAlignment="Center"/>
+                                                                <TextBlock
+                                                                    Text="{Binding TimeText}"
+                                                                    FontFamily="{DynamicResource FontFamilyMono}"
+                                                                    FontSize="10"
+                                                                    Foreground="{DynamicResource TextMutedBrush}"
+                                                                    Margin="6,0,0,0"
+                                                                    VerticalAlignment="Center"/>
+                                                                <TextBlock
+                                                                    Text="待回溯"
+                                                                    FontSize="10"
+                                                                    FontWeight="SemiBold"
+                                                                    Foreground="{DynamicResource StatusWarningBrush}"
+                                                                    Margin="6,0,0,0"
+                                                                    VerticalAlignment="Center">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsPendingRewindTarget}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </StackPanel>
+                                                            <TextBlock
+                                                                Grid.Row="1"
+                                                                Text="{Binding Preview}"
+                                                                FontSize="{DynamicResource FontSizeCaption}"
+                                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                TextTrimming="CharacterEllipsis"
+                                                                LineHeight="16"/>
+                                                        </Grid>
+                                                    </Button>
+
+                                                    <!-- 常规态：准备回溯 -->
+                                                    <Button
+                                                        Grid.Column="1"
+                                                        Command="{Binding DataContext.RewindToHistoryNodeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        Content="↩"
+                                                        FontSize="12"
+                                                        Width="24"
+                                                        Height="24"
+                                                        MinHeight="24"
+                                                        Padding="0"
+                                                        Margin="4,0,0,0"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip="准备从此轮重新开始（发送后才覆盖后续历史）">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPendingRewindTarget}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+
+                                                    <!-- 预回溯态：取消回溯 -->
+                                                    <Button
+                                                        Grid.Column="1"
+                                                        Command="{Binding DataContext.CancelRewindCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        Content="取消"
+                                                        FontSize="10.5"
+                                                        Height="22"
+                                                        MinHeight="22"
+                                                        Padding="6,0"
+                                                        Margin="4,0,0,0"
+                                                        Foreground="{DynamicResource StatusWarningBrush}"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip="取消回溯，完整保留现有历史">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPendingRewindTarget}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+
+                        <!-- Tab 3：终端（预留） -->
+                        <Border Padding="16,20" VerticalAlignment="Top">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedInspectorTabIndex}" Value="3">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Border
+                                Background="{DynamicResource SurfacePrimaryBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{DynamicResource RadiusSm}"
+                                Padding="14,12">
+                                <StackPanel>
+                                    <TextBlock Text="集成终端（开发中）" FontSize="{DynamicResource FontSizeSmall}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="此处预留为工作区交互式终端与命令执行历史面板，当前仍可通过对话中的 run_command 实时查看命令输出。"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        LineHeight="19"
+                                        Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Border>
+
+                        <!-- Tab 4：浏览器（预留） -->
+                        <Border Padding="16,20" VerticalAlignment="Top">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedInspectorTabIndex}" Value="4">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Border
+                                Background="{DynamicResource SurfacePrimaryBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{DynamicResource RadiusSm}"
+                                Padding="14,12">
+                                <StackPanel>
+                                    <TextBlock Text="内置浏览器（开发中）" FontSize="{DynamicResource FontSizeSmall}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock
+                                        Text="此处预留为内置 WebView 网页预览与文档查阅面板，后续将支持直接在右侧打开本地服务或在线文档。"
+                                        FontSize="{DynamicResource FontSizeCaption}"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        TextWrapping="Wrap"
+                                        LineHeight="19"
+                                        Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Border>
+                    </Grid>
                 </Grid>
             </Border>
         </Grid>

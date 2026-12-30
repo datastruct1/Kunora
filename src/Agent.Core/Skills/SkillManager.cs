@@ -230,10 +230,12 @@ namespace Agent.Core.Skills
    - 块内局部接口变量（`VAR_INPUT` / `VAR_OUTPUT` / `VAR_IN_OUT` / `VAR_TEMP` / `VAR`）**必须加 `#` 前缀**（例如 `Contact( #Start )`）。
    - 带双引号的 `""Symbol""` 代表全局符号或 DB 变量，切勿将局部接口变量写成双引号。
 
-3. **S7-1200 / S7-1500 编程铁律**
-   - **严禁在 `FC` 中用 `VAR_TEMP` 保存跨扫描周期状态**（如起保停自锁、边沿记忆、计数、定时状态）；`VAR_TEMP` 每次扫描不会保持！
+3. **S7-1200 / S7-1500 编程铁律与实测避坑**
+   - **严禁在 `FC` 中用 `VAR_TEMP` 保存跨扫描周期状态**（如起保停自锁、边沿记忆、计数、定时状态）；`VAR_TEMP` 仅可用于单扫描周期内的纯函数中间计算。
    - 需要保持状态（自锁、步序、定时器 `TON/TOF`、边沿 `R_TRIG/F_TRIG`）时，优先使用 **`FB` + `VAR`（Static 静态变量）**；若用户明确要求使用 `FC` 且要读写外部状态位，应把状态参数定义为 **`VAR_IN_OUT`**。
-   - 每次导入或修改程序块后，务必调用 `tia_compile_plc` 编译验证（目标 0 错误、0 警告）；未经用户明确确认不要自动调用 `tia_save_project`。"
+   - **SCL 函数返回值赋值不要加双引号**：例如写 `FC_ScaleLevel := #Result;`（不要写 `""FC_ScaleLevel"" := #Result;`）。
+   - **S7-1200 V4.2 避免 `REAL(#IntVar)` 强转**：请用 `INT_TO_REAL(#IntVar)` 或 `#IntVar * 1.0` 触发类型提升，避免 `Invalid function name` 编译错误。
+   - **收尾清理与编译验收**：排查过程中创建的临时测试块（如 `FC_TmpTest`）在收尾前必须调用 `tia_delete_block` 清理干净；每次修改后务必调用 `tia_compile_plc` 验证 0 错误 0 警告；未经用户明确确认不要自动调用 `tia_save_project`。"
             };
         }
 

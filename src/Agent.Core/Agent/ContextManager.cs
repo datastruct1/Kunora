@@ -15,12 +15,23 @@ namespace Agent.Core.Agent
         public int SummarizedMessageCount { get; set; }
         public int ActiveMessageCount { get; set; }
         public int ToolCount { get; set; }
+
+        // 模型用量估算（tokens）
         public int SystemAndRulesTokens { get; set; }
         public int SummaryTokens { get; set; }
         public int ToolsTokens { get; set; }
         public int UserMessageTokens { get; set; }
         public int AssistantMessageTokens { get; set; }
         public int ToolResultTokens { get; set; }
+
+        // 上下文实际数据体积（字节，展示单位 B / KB / MB）
+        public long TotalContextBytes { get; set; }
+        public long SystemAndRulesBytes { get; set; }
+        public long SummaryBytes { get; set; }
+        public long ToolsBytes { get; set; }
+        public long UserMessageBytes { get; set; }
+        public long AssistantMessageBytes { get; set; }
+        public long ToolResultBytes { get; set; }
     }
 
     public class ContextManager
@@ -144,6 +155,7 @@ namespace Agent.Core.Agent
             {
                 breakdown.ToolCount = tools.Count;
                 var toolTokens = 0;
+                long toolBytes = 0;
                 foreach (var tool in tools)
                 {
                     if (tool == null)
@@ -151,17 +163,22 @@ namespace Agent.Core.Agent
                     toolTokens += 12;
                     toolTokens += EstimateTokens(tool.Name);
                     toolTokens += EstimateTokens(tool.Description);
+                    toolBytes += MeasureUtf8Bytes(tool.Name) + MeasureUtf8Bytes(tool.Description);
                     if (tool.ParametersSchema != null)
                     {
-                        toolTokens += EstimateTokens(tool.ParametersSchema.ToString(Formatting.None));
+                        var schemaJson = tool.ParametersSchema.ToString(Formatting.None);
+                        toolTokens += EstimateTokens(schemaJson);
+                        toolBytes += MeasureUtf8Bytes(schemaJson);
                     }
                 }
                 breakdown.ToolsTokens = toolTokens;
+                breakdown.ToolsBytes = toolBytes;
             }
 
             if (session == null)
             {
                 breakdown.UsedTokens = breakdown.ToolsTokens;
+                breakdown.TotalContextBytes = breakdown.ToolsBytes;
                 return breakdown;
             }
 
@@ -172,8 +189,12 @@ namespace Agent.Core.Agent
                 breakdown.CompactionCount = session.CompactionCount;
                 breakdown.SummarizedMessageCount = startIndex;
                 breakdown.ActiveMessageCount = Math.Max(0, totalCount - startIndex);
-                breakdown.SystemAndRulesTokens = EstimateTokens(BuildSystemPromptWithoutSummary(session));
+
+                var sysPrompt = BuildSystemPromptWithoutSummary(session);
+                breakdown.SystemAndRulesTokens = EstimateTokens(sysPrompt);
+                breakdown.SystemAndRulesBytes = MeasureUtf8Bytes(sysPrompt);
                 breakdown.SummaryTokens = EstimateTokens(session.Summary);
+                breakdown.SummaryBytes = MeasureUtf8Bytes(session.Summary);
 
                 for (int i = startIndex; i < totalCount; i++)
                 {
@@ -182,12 +203,22 @@ namespace Agent.Core.Agent
                         continue;
 
                     var tokens = EstimateMessageTokens(msg);
+                    var bytes = EstimateMessageBytes(msg);
                     if (msg.Role == AgentRole.User)
+                    {
                         breakdown.UserMessageTokens += tokens;
+                        breakdown.UserMessageBytes += bytes;
+                    }
                     else if (msg.Role == AgentRole.Assistant)
+                    {
                         breakdown.AssistantMessageTokens += tokens;
+                        breakdown.AssistantMessageBytes += bytes;
+                    }
                     else if (msg.Role == AgentRole.Tool)
+                    {
                         breakdown.ToolResultTokens += tokens;
+                        breakdown.ToolResultBytes += bytes;
+                    }
                 }
 
                 var estimatedTotal = breakdown.SystemAndRulesTokens +
@@ -200,9 +231,46 @@ namespace Agent.Core.Agent
                 breakdown.UsedTokens = session.LastPromptTokens > 0
                     ? session.LastPromptTokens
                     : estimatedTotal;
+
+                breakdown.TotalContextBytes = breakdown.SystemAndRulesBytes +
+                                              breakdown.SummaryBytes +
+                                              breakdown.ToolsBytes +
+                                              breakdown.UserMessageBytes +
+                                              breakdown.AssistantMessageBytes +
+                                              breakdown.ToolResultBytes;
             }
 
             return breakdown;
+        }
+
+        private static long MeasureUtf8Bytes(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return 0;
+            return Encoding.UTF8.GetByteCount(text);
+        }
+
+        private static long EstimateMessageBytes(AgentMessage message)
+        {
+            if (message == null)
+                return 0;
+            long bytes = MeasureUtf8Bytes(message.Content);
+            if (message.Images != null)
+            {
+                foreach (var img in message.Images)
+                {
+                    if (img != null && !string.IsNullOrEmpty(img.Base64Data))
+                        bytes += img.Base64Data.Length * 3L / 4L;
+                }
+            }
+            if (message.ToolCalls != null)
+            {
+                foreach (var tc in message.ToolCalls)
+                {
+                    bytes += MeasureUtf8Bytes(tc.Name) + MeasureUtf8Bytes(tc.ArgumentsJson);
+                }
+            }
+            return bytes;
         }
 
         public List<AgentMessage> BuildRequestMessage(ChatSession session)
@@ -253,10 +321,14 @@ namespace Agent.Core.Agent
         {
             string basePrompt;
             string workspacePath;
+            List<PlanStep> planSnapshot;
             lock (session.SyncRoot)
             {
                 basePrompt = session.SystemPrompt ?? string.Empty;
                 workspacePath = session.WorkspacePath;
+                planSnapshot = session.CurrentPlan != null && session.CurrentPlan.Count > 0
+                    ? new List<PlanStep>(session.CurrentPlan)
+                    : null;
             }
 
             var sb = new StringBuilder(basePrompt);
@@ -296,6 +368,19 @@ namespace Agent.Core.Agent
             catch
             {
                 // 忽略附加提示词加载失败
+            }
+
+            // 常驻锚定当前子任务清单，防止长对话或上下文折叠后遗忘用户的原始多条需求
+            if (planSnapshot != null && planSnapshot.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("## 当前会话子任务清单（常驻锚定，每完成一项请调用 update_plan 更新状态）");
+                foreach (var step in planSnapshot)
+                {
+                    if (step == null || string.IsNullOrWhiteSpace(step.Title))
+                        continue;
+                    sb.Append("- [").Append(step.Status ?? "pending").Append("] ").AppendLine(step.Title);
+                }
             }
 
             return sb.ToString();
