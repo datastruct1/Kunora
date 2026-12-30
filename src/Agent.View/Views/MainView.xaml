@@ -686,80 +686,18 @@
             <!-- 右侧主对话区 -->
             <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-        <!-- 任务计划进度条（update_plan 更新时自动显示） -->
-        <Border
-            Grid.Row="0"
-            Background="{DynamicResource SurfaceSecondaryBrush}"
-            BorderBrush="{DynamicResource BorderSubtleBrush}"
-            BorderThickness="0,0,0,1"
-            Padding="16,7">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding HasCurrentPlan}" Value="True">
-                            <Setter Property="Visibility" Value="Visible"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
-            <DockPanel LastChildFill="True">
-                <TextBlock
-                    DockPanel.Dock="Left"
-                    Text="{Binding PlanProgressText}"
-                    FontSize="{DynamicResource FontSizeCaption}"
-                    FontWeight="SemiBold"
-                    Foreground="{DynamicResource AccentTextBrush}"
-                    VerticalAlignment="Center"
-                    Margin="0,0,12,0"/>
-                <ItemsControl ItemsSource="{Binding CurrentPlanSteps}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1" VerticalAlignment="Center">
-                                <Ellipse Width="6" Height="6" Margin="0,0,5,0" VerticalAlignment="Center">
-                                    <Ellipse.Style>
-                                        <Style TargetType="Ellipse">
-                                            <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Status}" Value="in_progress">
-                                                    <Setter Property="Fill" Value="{DynamicResource StatusWarningBrush}"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Status}" Value="completed">
-                                                    <Setter Property="Fill" Value="{DynamicResource StatusSuccessBrush}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Ellipse.Style>
-                                </Ellipse>
-                                <TextBlock
-                                    Text="{Binding Title}"
-                                    FontSize="{DynamicResource FontSizeCaption}"
-                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </DockPanel>
-        </Border>
-
         <!-- 主对话工作区（单 WebView2 承载 React Markdown 渲染，60fps 流畅流式输出） -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="0">
             <uc:ChatWebView x:Name="ChatWebHost" DataContext="{Binding}" />
         </Grid>
 
         <!-- 底部输入区：实时工作进度条 + 输入舱 -->
         <Border
-            Grid.Row="2"
+            Grid.Row="1"
             Background="{DynamicResource ComposerDockBackgroundBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}"
             BorderThickness="{DynamicResource ComposerDockBorderThickness}"
