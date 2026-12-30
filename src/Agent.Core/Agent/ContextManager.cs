@@ -11,10 +11,18 @@ namespace Agent.Core.Agent
     {
         public int MaxTokens { get; set; }
         public int UsedTokens { get; set; }
+        public int ReserveTokens { get; set; }
+        public int FreeTokens { get; set; }
         public int CompactionCount { get; set; }
         public int SummarizedMessageCount { get; set; }
         public int ActiveMessageCount { get; set; }
+        public int PrunedToolCount { get; set; }
         public int ToolCount { get; set; }
+        public bool IsAnchoredToProvider { get; set; }
+        public bool IsStaleAfterMaintenance { get; set; }
+        public int LastCacheReadTokens { get; set; }
+        public int LastCacheWriteTokens { get; set; }
+        public int LastReasoningTokens { get; set; }
 
         // 模型用量估算（tokens）
         public int SystemAndRulesTokens { get; set; }
@@ -32,6 +40,12 @@ namespace Agent.Core.Agent
         public long UserMessageBytes { get; set; }
         public long AssistantMessageBytes { get; set; }
         public long ToolResultBytes { get; set; }
+    }
+
+    public sealed class ProjectedMessageItem
+    {
+        public int OriginalIndex { get; set; }
+        public AgentMessage Message { get; set; }
     }
 
     public class ContextManager
@@ -123,32 +137,267 @@ namespace Agent.Core.Agent
             return tokens;
         }
 
-        public int EstimateSessionTokens(ChatSession session)
+        /// <summary>
+        /// 将活跃区间 [startIndex, endIndex) 投影为发送给模型的消息列表（不修改原始 session.Messages）。
+        /// 自动应用 PrunedTools 裁剪决策，并在需要时为工具返回加上 &lt;tool-record id="T..." /&gt; 标签。
+        /// </summary>
+        public List<ProjectedMessageItem> ProjectActiveMessages(
+            ChatSession session,
+            bool includePruningTags,
+            out Dictionary<string, string> tagToToolCallId,
+            int? endIndexOverride = null)
         {
-            if (session is null) return 0;
-            lock (session.SyncRoot)
+            tagToToolCallId = new Dictionary<string, string>(StringComparer.Ordinal);
+            var projected = new List<ProjectedMessageItem>();
+            if (session == null || session.Messages == null || session.Messages.Count == 0)
+                return projected;
+
+            var startIndex = GetStartIndex(session);
+            var totalCount = session.Messages.Count;
+            var endIndex = endIndexOverride.HasValue
+                ? Math.Max(startIndex, Math.Min(endIndexOverride.Value, totalCount))
+                : totalCount;
+            var pruned = session.PrunedTools;
+
+            for (int i = startIndex; i < endIndex; i++)
             {
-                var startIndex = GetStartIndex(session);
-                var total = EstimateTokens(BuildSystemPromptWithoutSummary(session)) + EstimateTokens(session.Summary);
-                var totalCount = session.Messages.Count;
-                for (int i = startIndex; i < totalCount; i++)
+                var raw = session.Messages[i];
+                if (raw == null)
+                    continue;
+
+                if (raw.Role == AgentRole.Tool)
                 {
-                    var msg = PrepareMessageForRequest(session.Messages[i], i, totalCount);
-                    if (msg != null)
+                    if (pruned != null && !string.IsNullOrEmpty(raw.ToolCallId) && pruned.ContainsKey(raw.ToolCallId))
+                        continue;
+
+                    var prepared = PrepareMessageForRequest(raw, i, totalCount);
+                    if (includePruningTags && !string.IsNullOrEmpty(prepared.ToolCallId))
                     {
-                        total += EstimateMessageTokens(msg);
+                        var tag = "T" + i;
+                        tagToToolCallId[tag] = prepared.ToolCallId;
+                        prepared = new AgentMessage
+                        {
+                            Id = prepared.Id,
+                            Role = AgentRole.Tool,
+                            ToolCallId = prepared.ToolCallId,
+                            Timestamp = prepared.Timestamp,
+                            Content = ContextPruning.FormatToolRecordMarker(i) + "\n" + (prepared.Content ?? string.Empty)
+                        };
+                    }
+
+                    projected.Add(new ProjectedMessageItem { OriginalIndex = i, Message = prepared });
+                    continue;
+                }
+
+                if (raw.Role == AgentRole.Assistant &&
+                    raw.ToolCalls != null &&
+                    raw.ToolCalls.Count > 0 &&
+                    pruned != null &&
+                    pruned.Count > 0)
+                {
+                    var keptCalls = new List<ToolCall>();
+                    var removedAnnotations = new StringBuilder();
+                    var anyRemoved = false;
+
+                    foreach (var tc in raw.ToolCalls)
+                    {
+                        if (tc == null)
+                            continue;
+
+                        PrunedToolRecord rec;
+                        if (!string.IsNullOrEmpty(tc.Id) && pruned.TryGetValue(tc.Id, out rec))
+                        {
+                            anyRemoved = true;
+                            if (removedAnnotations.Length > 0)
+                                removedAnnotations.AppendLine();
+                            removedAnnotations.Append(ContextPruning.FormatRemovedToolCall(
+                                string.IsNullOrWhiteSpace(rec.ToolName) ? tc.Name : rec.ToolName,
+                                rec.Outcome,
+                                rec.Reason));
+                        }
+                        else
+                        {
+                            keptCalls.Add(tc);
+                        }
+                    }
+
+                    if (anyRemoved)
+                    {
+                        var newContent = string.IsNullOrWhiteSpace(raw.Content)
+                            ? removedAnnotations.ToString()
+                            : raw.Content + "\n" + removedAnnotations.ToString();
+
+                        projected.Add(new ProjectedMessageItem
+                        {
+                            OriginalIndex = i,
+                            Message = new AgentMessage
+                            {
+                                Id = raw.Id,
+                                Role = AgentRole.Assistant,
+                                Content = newContent,
+                                ToolCalls = keptCalls,
+                                Timestamp = raw.Timestamp,
+                                DurationSeconds = raw.DurationSeconds,
+                                TokensPerSecond = raw.TokensPerSecond
+                            }
+                        });
+                        continue;
                     }
                 }
 
+                projected.Add(new ProjectedMessageItem { OriginalIndex = i, Message = raw });
+            }
+
+            return projected;
+        }
+
+        public int EstimateToolsTokens(IReadOnlyList<ToolDefinition> tools)
+        {
+            if (tools == null || tools.Count == 0)
+                return 0;
+
+            var toolTokens = 0;
+            foreach (var tool in tools)
+            {
+                if (tool == null)
+                    continue;
+                toolTokens += 12;
+                toolTokens += EstimateTokens(tool.Name);
+                toolTokens += EstimateTokens(tool.Description);
+                if (tool.ParametersSchema != null)
+                {
+                    toolTokens += EstimateTokens(tool.ParametersSchema.ToString(Formatting.None));
+                }
+            }
+            return toolTokens;
+        }
+
+        public int EstimateFixedPromptTokens(ChatSession session, IReadOnlyList<ToolDefinition> tools)
+        {
+            if (session == null)
+                return EstimateToolsTokens(tools);
+
+            lock (session.SyncRoot)
+            {
+                return EstimateTokens(BuildSystemPromptWithoutSummary(session)) +
+                       EstimateTokens(session.Summary) +
+                       EstimateToolsTokens(tools);
+            }
+        }
+
+        /// <summary>
+        /// 参考 Asterism estimateContext：
+        /// 优先以最近一次同模型、同检查点的服务商实测 input 为锚点，
+        /// 扣减锚点内被裁剪工具的估算差值，再叠加锚点之后新增的投影消息。
+        /// </summary>
+        public int EstimateAnchoredContextTokens(
+            ChatSession session,
+            IReadOnlyList<ToolDefinition> tools,
+            string currentModelId,
+            out bool isAnchored)
+        {
+            isAnchored = false;
+            if (session == null)
+                return EstimateToolsTokens(tools);
+
+            lock (session.SyncRoot)
+            {
+                var fixedTokens = EstimateTokens(BuildSystemPromptWithoutSummary(session)) +
+                                  EstimateTokens(session.Summary) +
+                                  EstimateToolsTokens(tools);
+                Dictionary<string, string> unused;
+                var projected = ProjectActiveMessages(session, false, out unused);
+
+                var modelMatches = string.IsNullOrWhiteSpace(currentModelId) ||
+                                   string.Equals(session.LastMeasuredModelId ?? string.Empty, currentModelId, StringComparison.Ordinal);
+                var checkpointMatches = string.Equals(session.LastMeasuredCheckpointId ?? string.Empty, session.CheckpointId ?? string.Empty, StringComparison.Ordinal);
+                var anchorValid = session.LastPromptTokens > 0 &&
+                                  !session.IsUsageStaleAfterMaintenance &&
+                                  modelMatches &&
+                                  checkpointMatches &&
+                                  session.LastMeasuredMessageCount > 0 &&
+                                  session.LastMeasuredMessageCount <= session.Messages.Count;
+
+                if (anchorValid)
+                {
+                    isAnchored = true;
+                    var delta = 0;
+                    if (session.PrunedTools != null && session.PrunedTools.Count > 0)
+                    {
+                        var toolResultById = new Dictionary<string, string>(StringComparer.Ordinal);
+                        var toolArgsById = new Dictionary<string, string>(StringComparer.Ordinal);
+                        var limit = Math.Min(session.LastMeasuredMessageCount, session.Messages.Count);
+                        for (int i = GetStartIndex(session); i < limit; i++)
+                        {
+                            var m = session.Messages[i];
+                            if (m == null) continue;
+                            if (m.Role == AgentRole.Tool && !string.IsNullOrEmpty(m.ToolCallId))
+                                toolResultById[m.ToolCallId] = m.Content ?? string.Empty;
+                            else if (m.Role == AgentRole.Assistant && m.ToolCalls != null)
+                            {
+                                foreach (var tc in m.ToolCalls)
+                                {
+                                    if (tc != null && !string.IsNullOrEmpty(tc.Id))
+                                        toolArgsById[tc.Id] = tc.ArgumentsJson ?? string.Empty;
+                                }
+                            }
+                        }
+
+                        foreach (var rec in session.PrunedTools.Values)
+                        {
+                            if (rec == null || rec.MessageIndex >= session.LastMeasuredMessageCount)
+                                continue;
+                            string args;
+                            string res;
+                            toolArgsById.TryGetValue(rec.ToolCallId, out args);
+                            toolResultById.TryGetValue(rec.ToolCallId, out res);
+                            var annotation = ContextPruning.FormatRemovedToolCall(rec.ToolName, rec.Outcome, rec.Reason);
+                            delta += ContextBudget.CalculatePruningDelta(args, res, annotation);
+                        }
+                    }
+
+                    var prefix = delta < 0
+                        ? Math.Max(fixedTokens, session.LastPromptTokens + delta)
+                        : session.LastPromptTokens + delta;
+
+                    var additions = 0;
+                    foreach (var item in projected)
+                    {
+                        if (item.OriginalIndex >= session.LastMeasuredMessageCount)
+                        {
+                            additions += EstimateMessageTokens(item.Message);
+                        }
+                    }
+                    return prefix + additions;
+                }
+
+                var total = fixedTokens;
+                foreach (var item in projected)
+                {
+                    total += EstimateMessageTokens(item.Message);
+                }
                 return total;
             }
         }
 
-        public ContextBreakdown AnalyzeBreakdown(ChatSession session, IReadOnlyList<ToolDefinition> tools)
+        public int EstimateSessionTokens(ChatSession session)
         {
+            if (session is null) return 0;
+            bool unused;
+            return EstimateAnchoredContextTokens(session, null, null, out unused);
+        }
+
+        public ContextBreakdown AnalyzeBreakdown(
+            ChatSession session,
+            IReadOnlyList<ToolDefinition> tools,
+            string currentModelId = null)
+        {
+            var maxTokens = Math.Max(1, MaxContextTokens);
+            var reserve = ContextBudget.CalculateMaintenanceReserve(maxTokens);
             var breakdown = new ContextBreakdown
             {
-                MaxTokens = Math.Max(1, MaxContextTokens)
+                MaxTokens = maxTokens,
+                ReserveTokens = reserve
             };
 
             if (tools != null)
@@ -178,6 +427,7 @@ namespace Agent.Core.Agent
             if (session == null)
             {
                 breakdown.UsedTokens = breakdown.ToolsTokens;
+                breakdown.FreeTokens = Math.Max(0, maxTokens - reserve - breakdown.UsedTokens);
                 breakdown.TotalContextBytes = breakdown.ToolsBytes;
                 return breakdown;
             }
@@ -189,6 +439,11 @@ namespace Agent.Core.Agent
                 breakdown.CompactionCount = session.CompactionCount;
                 breakdown.SummarizedMessageCount = startIndex;
                 breakdown.ActiveMessageCount = Math.Max(0, totalCount - startIndex);
+                breakdown.PrunedToolCount = session.PrunedTools != null ? session.PrunedTools.Count : 0;
+                breakdown.IsStaleAfterMaintenance = session.IsUsageStaleAfterMaintenance;
+                breakdown.LastCacheReadTokens = session.LastCacheReadTokens;
+                breakdown.LastCacheWriteTokens = session.LastCacheWriteTokens;
+                breakdown.LastReasoningTokens = session.LastReasoningTokens;
 
                 var sysPrompt = BuildSystemPromptWithoutSummary(session);
                 breakdown.SystemAndRulesTokens = EstimateTokens(sysPrompt);
@@ -196,9 +451,11 @@ namespace Agent.Core.Agent
                 breakdown.SummaryTokens = EstimateTokens(session.Summary);
                 breakdown.SummaryBytes = MeasureUtf8Bytes(session.Summary);
 
-                for (int i = startIndex; i < totalCount; i++)
+                Dictionary<string, string> unused;
+                var projected = ProjectActiveMessages(session, false, out unused);
+                foreach (var item in projected)
                 {
-                    var msg = PrepareMessageForRequest(session.Messages[i], i, totalCount);
+                    var msg = item.Message;
                     if (msg == null)
                         continue;
 
@@ -221,16 +478,11 @@ namespace Agent.Core.Agent
                     }
                 }
 
-                var estimatedTotal = breakdown.SystemAndRulesTokens +
-                                     breakdown.SummaryTokens +
-                                     breakdown.ToolsTokens +
-                                     breakdown.UserMessageTokens +
-                                     breakdown.AssistantMessageTokens +
-                                     breakdown.ToolResultTokens;
-
-                breakdown.UsedTokens = session.LastPromptTokens > 0
-                    ? session.LastPromptTokens
-                    : estimatedTotal;
+                bool anchored;
+                var anchoredTokens = EstimateAnchoredContextTokens(session, tools, currentModelId, out anchored);
+                breakdown.IsAnchoredToProvider = anchored;
+                breakdown.UsedTokens = anchoredTokens;
+                breakdown.FreeTokens = Math.Max(0, maxTokens - reserve - breakdown.UsedTokens);
 
                 breakdown.TotalContextBytes = breakdown.SystemAndRulesBytes +
                                               breakdown.SummaryBytes +
@@ -279,14 +531,18 @@ namespace Agent.Core.Agent
             lock (session.SyncRoot)
             {
                 if (session.Messages == null || session.Messages.Count == 0) return null;
-                var startIndex = GetStartIndex(session);
+                Dictionary<string, string> unused;
+                var projected = ProjectActiveMessages(session, false, out unused);
+                if (projected.Count == 0)
+                    return new List<AgentMessage>();
+
                 var selected = new List<AgentMessage>();
-                var inputBudget = Math.Max(1000, MaxContextTokens - ReserveOutputTokens);
+                var reserve = ContextBudget.CalculateMaintenanceReserve(MaxContextTokens);
+                var inputBudget = Math.Max(1000, MaxContextTokens - Math.Min(ReserveOutputTokens, reserve));
                 var usedTokens = EstimateTokens(BuildSystemPromptWithoutSummary(session)) + EstimateTokens(session.Summary);
-                var totalCount = session.Messages.Count;
-                for (int i = totalCount - 1; i >= startIndex; i--)
+                for (int i = projected.Count - 1; i >= 0; i--)
                 {
-                    var msg = PrepareMessageForRequest(session.Messages[i], i, totalCount);
+                    var msg = projected[i].Message;
                     if (msg == null) continue;
                     var msgTokens = EstimateMessageTokens(msg);
                     if (selected.Count > 0 && (selected.Count >= MaxContextMessages || usedTokens + msgTokens > inputBudget))
@@ -443,43 +699,148 @@ namespace Agent.Core.Agent
             return string.Empty;
         }
 
-        public int FindCompactSplitIndex(ChatSession session)
+        /// <summary>
+        /// 按 Token 预算寻找合法的压缩切分边界（保证绝不拆开 Assistant(ToolCalls) 与其 Tool 结果）。
+        /// manual=true 时目标 keep=0（支持单轮完整对话也手动压缩）。
+        /// </summary>
+        public int FindCompactSplitIndex(ChatSession session, bool manual = false, int fixedTokens = 0)
         {
-            if (session == null) return -1;
+            if (session == null || session.Messages == null) return -1;
             lock (session.SyncRoot)
             {
                 var startIndex = GetStartIndex(session);
                 var endIndex = session.Messages.Count;
-                if (endIndex - startIndex <= KeepRecentMessages + 1) return -1;
-                var split = endIndex - KeepRecentMessages;
-                for (int i = split; i >= startIndex + 1; i--)
+                if (endIndex <= startIndex)
+                    return -1;
+
+                if (manual)
                 {
-                    if (session.Messages[i]?.Role == AgentRole.User)
+                    // 手动压缩：允许归档至最近一个合法边界（包括末尾完整轮次）
+                    for (int i = endIndex - 1; i > startIndex; i--)
                     {
-                        return i;
+                        if (IsLegalCutBoundary(session.Messages, i))
+                            return i;
+                    }
+                    // 若只有一整轮已闭合的 User -> ... -> Assistant/Tool，允许全部归档进检查点
+                    return IsLegalCutBoundary(session.Messages, endIndex) ? endIndex : -1;
+                }
+
+                // 自动压缩：优先按 Token 预算保留最近历史（上限 20k，不超过可用容量一半）
+                var keepBudget = ContextBudget.CalculateKeepRecentBudget(MaxContextTokens, fixedTokens);
+                Dictionary<string, string> unused;
+                var projected = ProjectActiveMessages(session, false, out unused);
+                if (projected.Count <= 2)
+                    return -1;
+
+                var retainedTokens = 0;
+                var candidateOriginalIndex = -1;
+                for (int i = projected.Count - 1; i >= 0; i--)
+                {
+                    var item = projected[i];
+                    retainedTokens += EstimateMessageTokens(item.Message);
+                    if (retainedTokens >= keepBudget)
+                    {
+                        candidateOriginalIndex = item.OriginalIndex;
+                        break;
                     }
                 }
-                for (int i = split + 1; i < endIndex - 1; i++)
+
+                if (candidateOriginalIndex <= startIndex)
                 {
-                    if (session.Messages[i]?.Role == AgentRole.User)
-                    {
+                    // 回退到按消息条数寻找（兼容小窗口短对话）
+                    if (endIndex - startIndex <= KeepRecentMessages + 1)
+                        return -1;
+                    candidateOriginalIndex = endIndex - KeepRecentMessages;
+                }
+
+                // 向前寻找最近的 User 合法边界
+                for (int i = candidateOriginalIndex; i > startIndex; i--)
+                {
+                    if (session.Messages[i]?.Role == AgentRole.User && IsLegalCutBoundary(session.Messages, i))
                         return i;
-                    }
+                }
+                // 向前找不到再向后寻找最近的 User 边界
+                for (int i = candidateOriginalIndex + 1; i < endIndex - 1; i++)
+                {
+                    if (session.Messages[i]?.Role == AgentRole.User && IsLegalCutBoundary(session.Messages, i))
+                        return i;
                 }
                 return -1;
             }
         }
-        public bool ShouldAutoCompact(ChatSession session)
+
+        /// <summary>
+        /// 分段压缩：当活跃历史本身超过单次模型窗口预算时，截取能放进 segmentTokenBudget 的最大合法前缀。
+        /// </summary>
+        public int FindSegmentedSplitIndex(ChatSession session, int segmentTokenBudget, int fixedTokens = 0)
+        {
+            if (session == null || session.Messages == null || segmentTokenBudget <= 0)
+                return -1;
+
+            lock (session.SyncRoot)
+            {
+                var startIndex = GetStartIndex(session);
+                Dictionary<string, string> unused;
+                var projected = ProjectActiveMessages(session, false, out unused);
+                if (projected.Count == 0)
+                    return -1;
+
+                var available = segmentTokenBudget - Math.Max(0, fixedTokens);
+                if (available <= 500)
+                    return -1;
+
+                var used = 0;
+                var lastFitEndIndex = -1;
+                foreach (var item in projected)
+                {
+                    var t = EstimateMessageTokens(item.Message);
+                    if (used + t > available)
+                        break;
+                    used += t;
+                    var candidateEnd = item.OriginalIndex + 1;
+                    if (candidateEnd > startIndex && IsLegalCutBoundary(session.Messages, candidateEnd))
+                    {
+                        lastFitEndIndex = candidateEnd;
+                    }
+                }
+
+                return lastFitEndIndex > startIndex ? lastFitEndIndex : -1;
+            }
+        }
+
+        private static bool IsLegalCutBoundary(IList<AgentMessage> messages, int cutIndex)
+        {
+            if (cutIndex <= 0)
+                return false;
+            if (cutIndex >= messages.Count)
+            {
+                var last = messages[messages.Count - 1];
+                return last != null && !(last.Role == AgentRole.Assistant && last.ToolCalls != null && last.ToolCalls.Count > 0);
+            }
+
+            var next = messages[cutIndex];
+            if (next != null && next.Role == AgentRole.Tool)
+                return false;
+
+            var prev = messages[cutIndex - 1];
+            if (prev != null && prev.Role == AgentRole.Assistant && prev.ToolCalls != null && prev.ToolCalls.Count > 0)
+                return false;
+
+            return true;
+        }
+
+        public bool ShouldAutoCompact(
+            ChatSession session,
+            IReadOnlyList<ToolDefinition> tools = null,
+            string currentModelId = null)
         {
             if (session == null)
                 return false;
             lock (session.SyncRoot)
             {
-                if (FindCompactSplitIndex(session) < 0)
-                    return false;
-
-                var threshold = (int)(MaxContextTokens * AutoCompactRatio);
-                return EstimateSessionTokens(session) >= threshold;
+                bool unused;
+                var estimated = EstimateAnchoredContextTokens(session, tools, currentModelId, out unused);
+                return ContextBudget.IsUnderContextPressure(estimated, MaxContextTokens);
             }
         }
     }

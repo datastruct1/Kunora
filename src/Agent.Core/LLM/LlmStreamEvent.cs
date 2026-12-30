@@ -29,6 +29,9 @@ namespace Agent.Core.LLM
         public int PromptTokens { get; set; }
         public int CompletionTokens { get; set; }
         public int TotalTokens { get; set; }
+        public int CacheReadTokens { get; set; }
+        public int CacheWriteTokens { get; set; }
+        public int ReasoningTokens { get; set; }
 
         // Type == Finished（如 "stop"、"tool_calls"、"length"）
         public string FinishReason { get; set; }
@@ -68,14 +71,23 @@ namespace Agent.Core.LLM
                 FinishReason = finished
             };
         }
-        public static LlmStreamEvent FromUsage(int promptTokens, int completionTokens, int totalTokens)
+        public static LlmStreamEvent FromUsage(
+            int promptTokens,
+            int completionTokens,
+            int totalTokens,
+            int cacheReadTokens = 0,
+            int cacheWriteTokens = 0,
+            int reasoningTokens = 0)
         {
             return new LlmStreamEvent
             {
                 Type = LlmStreamEventType.Usage,
                 PromptTokens = promptTokens,
                 CompletionTokens = completionTokens,
-                TotalTokens = totalTokens
+                TotalTokens = totalTokens,
+                CacheReadTokens = cacheReadTokens,
+                CacheWriteTokens = cacheWriteTokens,
+                ReasoningTokens = reasoningTokens
             };
         }
     }

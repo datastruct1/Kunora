@@ -13,7 +13,8 @@ namespace Agent.Core.Agent
         UsageReported,
         PlanUpdated,
         ApprovalWaiting,
-        ApprovalResolved
+        ApprovalResolved,
+        MaintenanceStatus
     }
 
     /// <summary>
@@ -29,6 +30,10 @@ namespace Agent.Core.Agent
         public string ToolResult { get; set; }
         public int PromptTokens { get; set; }
         public int CompletionTokens { get; set; }
+        public int CacheReadTokens { get; set; }
+        public int CacheWriteTokens { get; set; }
+        public int ReasoningTokens { get; set; }
+        public string MaintenanceMessage { get; set; }
         public IReadOnlyList<PlanStep> PlanSteps { get; set; }
 
         public static AgentEvent FromText(string text)
@@ -79,13 +84,30 @@ namespace Agent.Core.Agent
             };
         }
 
-        public static AgentEvent FromUsage(int promptTokens, int completionTokens)
+        public static AgentEvent FromUsage(
+            int promptTokens,
+            int completionTokens,
+            int cacheReadTokens = 0,
+            int cacheWriteTokens = 0,
+            int reasoningTokens = 0)
         {
             return new AgentEvent
             {
                 Type = AgentEventType.UsageReported,
                 PromptTokens = promptTokens,
-                CompletionTokens = completionTokens
+                CompletionTokens = completionTokens,
+                CacheReadTokens = cacheReadTokens,
+                CacheWriteTokens = cacheWriteTokens,
+                ReasoningTokens = reasoningTokens
+            };
+        }
+
+        public static AgentEvent FromMaintenance(string message)
+        {
+            return new AgentEvent
+            {
+                Type = AgentEventType.MaintenanceStatus,
+                MaintenanceMessage = message ?? string.Empty
             };
         }
 

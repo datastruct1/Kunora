@@ -222,7 +222,26 @@ namespace Agent.Core.LLM
                                     var promptTokens = usageObj["prompt_tokens"]?.Value<int>() ?? 0;
                                     var completionTokens = usageObj["completion_tokens"]?.Value<int>() ?? 0;
                                     var totalTokens = usageObj["total_tokens"]?.Value<int>() ?? (promptTokens + completionTokens);
-                                    progress.Report(LlmStreamEvent.FromUsage(promptTokens, completionTokens, totalTokens));
+                                    var cacheReadTokens =
+                                        TryExtractPositiveInt(usageObj["prompt_tokens_details"]?["cached_tokens"]) ??
+                                        TryExtractPositiveInt(usageObj["cache_read_input_tokens"]) ??
+                                        TryExtractPositiveInt(usageObj["prompt_cache_hit_tokens"]) ??
+                                        0;
+                                    var cacheWriteTokens =
+                                        TryExtractPositiveInt(usageObj["cache_creation_input_tokens"]) ??
+                                        TryExtractPositiveInt(usageObj["prompt_tokens_details"]?["cache_creation_tokens"]) ??
+                                        0;
+                                    var reasoningTokens =
+                                        TryExtractPositiveInt(usageObj["completion_tokens_details"]?["reasoning_tokens"]) ??
+                                        TryExtractPositiveInt(usageObj["reasoning_tokens"]) ??
+                                        0;
+                                    progress.Report(LlmStreamEvent.FromUsage(
+                                        promptTokens,
+                                        completionTokens,
+                                        totalTokens,
+                                        cacheReadTokens,
+                                        cacheWriteTokens,
+                                        reasoningTokens));
                                 }
                                 if (choices == null || choices.Count == 0)
                                     continue;

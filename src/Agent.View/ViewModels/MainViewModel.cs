@@ -320,6 +320,8 @@ namespace Agent.View.ViewModels
                 DeleteCurrentSession, () => SelectedSession != null && !SelectedSession.IsRunning);
             ToggleSidebarCommand = new RelayCommand(() => IsSidebarOpen = !IsSidebarOpen);
             SelectWorkspaceCommand = new RelayCommand(SelectWorkspace);
+            PruneContextCommand = new RelayCommand(
+                async () => await PruneCurrentSessionAsync(), CanPruneCurrentSession);
             CompactContextCommand = new RelayCommand(
                 async () => await CompactCurrentSessionAsync(), CanCompactCurrentSession);
             RetryLastCommand = new RelayCommand(
@@ -459,6 +461,114 @@ namespace Agent.View.ViewModels
         {
             get => _modelUsageSummaryText;
             private set => SetProperty(ref _modelUsageSummaryText, value, nameof(ModelUsageSummaryText));
+        }
+
+        // Asterism 风格 WindowMeter 三段比例（已用 / 可用 / 预留）与图例
+        private GridLength _windowUsedGridLength = new GridLength(0, GridUnitType.Star);
+        public GridLength WindowUsedGridLength
+        {
+            get => _windowUsedGridLength;
+            private set => SetProperty(ref _windowUsedGridLength, value, nameof(WindowUsedGridLength));
+        }
+
+        private GridLength _windowFreeGridLength = new GridLength(85, GridUnitType.Star);
+        public GridLength WindowFreeGridLength
+        {
+            get => _windowFreeGridLength;
+            private set => SetProperty(ref _windowFreeGridLength, value, nameof(WindowFreeGridLength));
+        }
+
+        private GridLength _windowReserveGridLength = new GridLength(15, GridUnitType.Star);
+        public GridLength WindowReserveGridLength
+        {
+            get => _windowReserveGridLength;
+            private set => SetProperty(ref _windowReserveGridLength, value, nameof(WindowReserveGridLength));
+        }
+
+        private string _windowUsedLegendText = "null";
+        public string WindowUsedLegendText
+        {
+            get => _windowUsedLegendText;
+            private set => SetProperty(ref _windowUsedLegendText, value, nameof(WindowUsedLegendText));
+        }
+
+        private string _windowFreeLegendText = "null";
+        public string WindowFreeLegendText
+        {
+            get => _windowFreeLegendText;
+            private set => SetProperty(ref _windowFreeLegendText, value, nameof(WindowFreeLegendText));
+        }
+
+        private string _windowReserveLegendText = "null";
+        public string WindowReserveLegendText
+        {
+            get => _windowReserveLegendText;
+            private set => SetProperty(ref _windowReserveLegendText, value, nameof(WindowReserveLegendText));
+        }
+
+        private bool _isUsageStaleAfterMaintenance;
+        public bool IsUsageStaleAfterMaintenance
+        {
+            get => _isUsageStaleAfterMaintenance;
+            private set => SetProperty(ref _isUsageStaleAfterMaintenance, value, nameof(IsUsageStaleAfterMaintenance));
+        }
+
+        private string _staleUsageNoticeText = "上下文已维护，下次请求后刷新精确 tokens";
+        public string StaleUsageNoticeText
+        {
+            get => _staleUsageNoticeText;
+            private set => SetProperty(ref _staleUsageNoticeText, value, nameof(StaleUsageNoticeText));
+        }
+
+        // Asterism 风格 CacheMeter（Prompt Cache 命中率）
+        private bool _hasCacheTelemetry;
+        public bool HasCacheTelemetry
+        {
+            get => _hasCacheTelemetry;
+            private set => SetProperty(ref _hasCacheTelemetry, value, nameof(HasCacheTelemetry));
+        }
+
+        private GridLength _cacheReadGridLength = new GridLength(0, GridUnitType.Star);
+        public GridLength CacheReadGridLength
+        {
+            get => _cacheReadGridLength;
+            private set => SetProperty(ref _cacheReadGridLength, value, nameof(CacheReadGridLength));
+        }
+
+        private GridLength _cacheWriteGridLength = new GridLength(0, GridUnitType.Star);
+        public GridLength CacheWriteGridLength
+        {
+            get => _cacheWriteGridLength;
+            private set => SetProperty(ref _cacheWriteGridLength, value, nameof(CacheWriteGridLength));
+        }
+
+        private GridLength _cacheUncachedGridLength = new GridLength(100, GridUnitType.Star);
+        public GridLength CacheUncachedGridLength
+        {
+            get => _cacheUncachedGridLength;
+            private set => SetProperty(ref _cacheUncachedGridLength, value, nameof(CacheUncachedGridLength));
+        }
+
+        private string _cacheSummaryText = string.Empty;
+        public string CacheSummaryText
+        {
+            get => _cacheSummaryText;
+            private set => SetProperty(ref _cacheSummaryText, value, nameof(CacheSummaryText));
+        }
+
+        // Reasoning tokens 统计
+        private bool _hasReasoningTokens;
+        public bool HasReasoningTokens
+        {
+            get => _hasReasoningTokens;
+            private set => SetProperty(ref _hasReasoningTokens, value, nameof(HasReasoningTokens));
+        }
+
+        private string _reasoningTokensText = string.Empty;
+        public string ReasoningTokensText
+        {
+            get => _reasoningTokensText;
+            private set => SetProperty(ref _reasoningTokensText, value, nameof(ReasoningTokensText));
         }
 
         private string _currentRunMetricsText = string.Empty;
@@ -791,6 +901,7 @@ namespace Agent.View.ViewModels
         public ICommand ToggleSidebarCommand { get; }
         public ICommand SelectWorkspaceCommand { get; }
         public ICommand CompactContextCommand { get; }
+        public ICommand PruneContextCommand { get; }
         public ICommand RetryLastCommand { get; }
         public ICommand UndoLastChangesCommand { get; }
         public ICommand ToggleApprovalModeCommand { get; }
@@ -1190,6 +1301,17 @@ namespace Agent.View.ViewModels
                             if (!hadPlan && CurrentPlanSteps.Count > 0)
                             {
                                 SelectedInspectorTabIndex = 0;
+                            }
+                        }
+                        break;
+
+                    case AgentEventType.MaintenanceStatus:
+                        if (!string.IsNullOrWhiteSpace(ev.MaintenanceMessage))
+                        {
+                            SetSessionRunningStatus(targetItem, ev.MaintenanceMessage);
+                            if (IsActiveSession(targetSession.Id))
+                            {
+                                RefreshContextUsage();
                             }
                         }
                         break;
@@ -2660,17 +2782,24 @@ namespace Agent.View.ViewModels
         {
             var breakdown = _agentRunner.ContextManager.AnalyzeBreakdown(
                 _currentSession,
-                _agentRunner.Tools.GetDefinitions());
+                _agentRunner.Tools.GetDefinitions(),
+                ModelName);
             var maxTokens = Math.Max(1, breakdown.MaxTokens);
             var maxLabel = FormatTokenLimit(maxTokens);
+            var reserveTokens = Math.Min(maxTokens, Math.Max(0, breakdown.ReserveTokens));
             var sourceLabel = _isContextLimitFromProvider ? "供应商接口" : "模型默认";
 
             ContextPopupSourceLabel = sourceLabel;
 
             var lastPromptTokens = 0;
             var lastCompletionTokens = 0;
+            var lastCacheRead = 0;
+            var lastCacheWrite = 0;
+            var lastReasoning = 0;
             long totalConsumed = 0;
+            long totalReasoning = 0;
             var hasAssistantReply = false;
+            var isStale = false;
 
             if (_currentSession != null)
             {
@@ -2678,7 +2807,12 @@ namespace Agent.View.ViewModels
                 {
                     lastPromptTokens = _currentSession.LastPromptTokens;
                     lastCompletionTokens = _currentSession.LastCompletionTokens;
+                    lastCacheRead = _currentSession.LastCacheReadTokens;
+                    lastCacheWrite = _currentSession.LastCacheWriteTokens;
+                    lastReasoning = _currentSession.LastReasoningTokens;
                     totalConsumed = _currentSession.TotalTokensConsumed;
+                    totalReasoning = _currentSession.TotalReasoningTokens;
+                    isStale = _currentSession.IsUsageStaleAfterMaintenance;
                     hasAssistantReply = _currentSession.Messages != null &&
                                         _currentSession.Messages.Any(m => m != null && m.Role == AgentRole.Assistant);
                 }
@@ -2694,6 +2828,9 @@ namespace Agent.View.ViewModels
             var hasProviderResponse = _currentSession != null &&
                                       (lastPromptTokens > 0 || totalConsumed > 0 || hasAssistantReply);
 
+            var reservePct = reserveTokens * 100.0 / maxTokens;
+            WindowReserveLegendText = FormatCompactTokens(reserveTokens) + " tokens";
+
             if (!hasProviderResponse)
             {
                 ContextUsagePercent = 0;
@@ -2704,6 +2841,16 @@ namespace Agent.View.ViewModels
                 ContextWindowText = $"null / {maxLabel} tokens";
                 ModelUsageSummaryText = "null";
                 ContextTotalConsumedText = "null";
+                WindowUsedLegendText = "null";
+                WindowFreeLegendText = "null";
+                WindowUsedGridLength = new GridLength(0, GridUnitType.Star);
+                WindowFreeGridLength = new GridLength(Math.Max(0.0, 100.0 - reservePct), GridUnitType.Star);
+                WindowReserveGridLength = new GridLength(reservePct, GridUnitType.Star);
+                IsUsageStaleAfterMaintenance = false;
+                HasCacheTelemetry = false;
+                CacheSummaryText = string.Empty;
+                HasReasoningTokens = false;
+                ReasoningTokensText = string.Empty;
                 ContextPopupSummary = $"尚未发起对话请求 · 已加载 {breakdown.ToolCount} 个工具/技能";
                 ContextUsageToolTip = $"尚未发起请求（上下文：null · 模型上限 {maxLabel} tokens）· 点击查看详情";
 
@@ -2717,14 +2864,59 @@ namespace Agent.View.ViewModels
                 return;
             }
 
-            ContextPopupSummary = $"已压缩 {breakdown.CompactionCount} 次 · 已归档 {breakdown.SummarizedMessageCount} 条 · 活跃 {breakdown.ActiveMessageCount} 条 · 已加载 {breakdown.ToolCount} 个工具/技能";
+            IsUsageStaleAfterMaintenance = isStale;
+            ContextPopupSummary =
+                $"已裁剪 {breakdown.PrunedToolCount} 个冗余工具 · 已压缩 {breakdown.CompactionCount} 次 · 活跃 {breakdown.ActiveMessageCount} 条 · 已加载 {breakdown.ToolCount} 个工具/技能";
 
             var displayTokens = breakdown.UsedTokens;
             var percent = Math.Min(100.0, displayTokens * 100.0 / maxTokens);
+            var usedPctClamped = Math.Min(100.0, Math.Max(0.0, displayTokens * 100.0 / maxTokens));
+            var freePct = Math.Max(0.0, 100.0 - usedPctClamped - reservePct);
+
             ContextUsagePercent = percent;
             ContextRingArcGeometry = BuildRingArcGeometry(percent);
-            ContextPercentLabel = $"{Math.Round(percent):0}%";
-            ContextUsageLevel = percent >= 90.0 ? 2 : (percent >= 75.0 ? 1 : 0);
+            ContextPercentLabel = percent.ToString(percent >= 10.0 ? "0" : "0.1", CultureInfo.InvariantCulture) + "%";
+            ContextUsageLevel = displayTokens >= maxTokens - reserveTokens ? 2 : (percent >= 75.0 ? 1 : 0);
+
+            WindowUsedGridLength = new GridLength(usedPctClamped, GridUnitType.Star);
+            WindowFreeGridLength = new GridLength(freePct, GridUnitType.Star);
+            WindowReserveGridLength = new GridLength(Math.Min(reservePct, Math.Max(0.0, 100.0 - usedPctClamped)), GridUnitType.Star);
+            WindowUsedLegendText = FormatCompactTokens(displayTokens) + " tokens";
+            WindowFreeLegendText = FormatCompactTokens(breakdown.FreeTokens) + " tokens";
+
+            // CacheMeter（Prompt Cache 命中率）
+            if (!isStale && lastPromptTokens > 0 && (lastCacheRead > 0 || lastCacheWrite > 0))
+            {
+                var readShare = Math.Min(100.0, lastCacheRead * 100.0 / lastPromptTokens);
+                var writeShare = Math.Min(Math.Max(0.0, 100.0 - readShare), lastCacheWrite * 100.0 / lastPromptTokens);
+                var uncachedShare = Math.Max(0.0, 100.0 - readShare - writeShare);
+                CacheReadGridLength = new GridLength(readShare, GridUnitType.Star);
+                CacheWriteGridLength = new GridLength(writeShare, GridUnitType.Star);
+                CacheUncachedGridLength = new GridLength(uncachedShare, GridUnitType.Star);
+                CacheSummaryText = lastCacheWrite > 0
+                    ? $"命中 {readShare.ToString("0.1", CultureInfo.InvariantCulture)}%（读取 {FormatCompactTokens(lastCacheRead)} · 写入 {FormatCompactTokens(lastCacheWrite)} tokens）"
+                    : $"命中 {readShare.ToString("0.1", CultureInfo.InvariantCulture)}%（读取 {FormatCompactTokens(lastCacheRead)} tokens）";
+                HasCacheTelemetry = true;
+            }
+            else
+            {
+                HasCacheTelemetry = false;
+                CacheSummaryText = string.Empty;
+            }
+
+            // Reasoning tokens
+            if (lastReasoning > 0 || totalReasoning > 0)
+            {
+                ReasoningTokensText = totalReasoning > 0
+                    ? $"本次 {FormatCompactTokens(lastReasoning)} / 累计 {FormatCompactTokens((int)Math.Min(int.MaxValue, totalReasoning))} tokens"
+                    : $"本次 {FormatCompactTokens(lastReasoning)} tokens";
+                HasReasoningTokens = true;
+            }
+            else
+            {
+                HasReasoningTokens = false;
+                ReasoningTokensText = string.Empty;
+            }
 
             // 上下文体积（严格使用 B / KB / MB 单位，不与模型 tokens 混淆）
             var totalBytes = Math.Max(0L, breakdown.TotalContextBytes);
@@ -2732,7 +2924,7 @@ namespace Agent.View.ViewModels
 
             // 模型用量（严格使用 tokens 单位）
             ContextWindowText = $"{FormatCompactTokens(displayTokens)} / {maxLabel} tokens";
-            ModelUsageSummaryText = lastPromptTokens > 0
+            ModelUsageSummaryText = (!isStale && lastPromptTokens > 0)
                 ? $"输入 {FormatCompactTokens(lastPromptTokens)} / 输出 {FormatCompactTokens(lastCompletionTokens)} tokens"
                 : $"估算 {FormatCompactTokens(displayTokens)} tokens";
             ContextTotalConsumedText = totalConsumed > 0 ? FormatTotalTokens(totalConsumed) : "null";
@@ -2890,13 +3082,87 @@ namespace Agent.View.ViewModels
             OnPropertyChanged(nameof(PlanProgressPercent));
         }
 
+        private bool CanPruneCurrentSession()
+        {
+            if (_currentSession == null || HasPendingRewind)
+                return false;
+            if (_sessionStates.TryGetValue(_currentSession.Id, out var state) && state.IsRunning)
+                return false;
+            lock (_currentSession.SyncRoot)
+            {
+                if (_currentSession.Messages == null || _currentSession.Messages.Count == 0)
+                    return false;
+                Dictionary<string, string> tagMap;
+                _agentRunner.ContextManager.ProjectActiveMessages(_currentSession, true, out tagMap);
+                return tagMap.Count > 0;
+            }
+        }
+
+        private async Task PruneCurrentSessionAsync()
+        {
+            var targetItem = SelectedSession;
+            var targetSession = targetItem?.Model;
+            if (targetItem == null || targetSession == null)
+                return;
+
+            var state = GetOrCreateState(targetSession);
+            if (state.IsRunning)
+                return;
+
+            var setting = _settingStore.Load();
+            if (string.IsNullOrWhiteSpace(setting.BaseUrl) ||
+                string.IsNullOrWhiteSpace(setting.ApiKey) ||
+                string.IsNullOrWhiteSpace(setting.ModelId))
+            {
+                return;
+            }
+
+            var llmOptions = setting.ToLlmOptions();
+            var cts = new CancellationTokenSource();
+            state.SendCts = cts;
+            state.IsRunning = true;
+            targetItem.IsRunning = true;
+            SetSessionRunningStatus(targetItem, "正在智能裁剪冗余工具...");
+            UpdateRunningIndicators();
+
+            try
+            {
+                var prunedCount = await _agentRunner.PruneToolCallsAsync(llmOptions, targetSession, cts.Token);
+                var note = prunedCount > 0
+                    ? $"[已智能裁剪 {prunedCount} 个冗余工具调用，原始历史已保留]"
+                    : "[已完成工具审视：当前全部工具调用仍需保留]";
+                AddDisplayItem(state, new ChatMessageViewModel(AgentMessage.Assistant(note)));
+                _sessionStore.Save(targetSession);
+            }
+            catch (OperationCanceledException)
+            {
+                AddDisplayItem(state, new ChatMessageViewModel(AgentMessage.Assistant("[已取消智能裁剪]")));
+            }
+            catch (Exception ex)
+            {
+                AddDisplayItem(state, new ChatMessageViewModel(AgentMessage.Assistant($"[智能裁剪失败：{ex.Message}]")));
+            }
+            finally
+            {
+                if (ReferenceEquals(state.SendCts, cts))
+                    state.SendCts = null;
+                cts.Dispose();
+                state.IsRunning = false;
+                targetItem.IsRunning = false;
+                SetSessionRunningStatus(targetItem, string.Empty);
+                UpdateRunningIndicators();
+                if (IsActiveSession(targetSession.Id))
+                    RefreshContextUsage();
+            }
+        }
+
         private bool CanCompactCurrentSession()
         {
             if (_currentSession == null || HasPendingRewind)
                 return false;
             if (_sessionStates.TryGetValue(_currentSession.Id, out var state) && state.IsRunning)
                 return false;
-            return _agentRunner.ContextManager.FindCompactSplitIndex(_currentSession) > 0;
+            return _agentRunner.ContextManager.FindCompactSplitIndex(_currentSession, manual: true) > 0;
         }
 
         private async Task CompactCurrentSessionAsync()
@@ -2928,7 +3194,7 @@ namespace Agent.View.ViewModels
 
             try
             {
-                var compacted = await _agentRunner.CompactAsync(llmOptions, targetSession, cts.Token);
+                var compacted = await _agentRunner.CompactAsync(llmOptions, targetSession, cts.Token, manual: true);
                 if (compacted)
                 {
                     int summarizedCount;
