@@ -1116,12 +1116,12 @@
                                     PlacementTarget="{Binding ElementName=ContextRingButton}"
                                     Placement="Top"
                                     VerticalOffset="-6"
-                                    HorizontalOffset="-244"
+                                    HorizontalOffset="-256"
                                     StaysOpen="False"
                                     AllowsTransparency="True"
                                     IsOpen="{Binding IsContextPopupOpen, Mode=TwoWay}">
                                     <Border
-                                        Width="340"
+                                        Width="352"
                                         Background="{DynamicResource SurfacePrimaryBrush}"
                                         BorderBrush="{DynamicResource BorderDefaultBrush}"
                                         BorderThickness="1"
@@ -1131,6 +1131,7 @@
                                             <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.2" Color="#000000"/>
                                         </Border.Effect>
                                         <StackPanel>
+                                            <!-- 顶部标题 + 窗口上限来源 -->
                                             <DockPanel LastChildFill="False" Margin="0,0,0,8">
                                                 <TextBlock
                                                     DockPanel.Dock="Left"
@@ -1154,279 +1155,465 @@
                                                 </Border>
                                             </DockPanel>
 
-                                            <!-- 区块 1：模型用量（tokens）— Asterism WindowMeter + CacheMeter -->
+                                            <!-- 分段页签：严格隔离「上下文」与「模型用量」 -->
                                             <Border
                                                 Background="{DynamicResource SurfaceSecondaryBrush}"
                                                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                                                 BorderThickness="1"
                                                 CornerRadius="{DynamicResource RadiusSm}"
-                                                Padding="10,8"
+                                                Padding="2"
                                                 Margin="0,0,0,10">
-                                                <StackPanel>
-                                                    <DockPanel LastChildFill="False" Margin="0,0,0,5">
-                                                        <TextBlock
-                                                            DockPanel.Dock="Left"
-                                                            Text="模型用量（tokens）"
-                                                            FontSize="10.5"
-                                                            FontWeight="SemiBold"
-                                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                        <TextBlock
-                                                            DockPanel.Dock="Right"
-                                                            Text="{Binding ContextPercentLabel}"
-                                                            FontFamily="{DynamicResource FontFamilyMono}"
-                                                            FontSize="11"
-                                                            FontWeight="SemiBold"
-                                                            Foreground="{DynamicResource AccentTextBrush}"/>
-                                                    </DockPanel>
-
-                                                    <!-- 维护后旧用量过期提示 -->
-                                                    <TextBlock
-                                                        Text="{Binding StaleUsageNoticeText}"
-                                                        FontSize="10"
-                                                        Foreground="{DynamicResource StatusWarningBrush}"
-                                                        Margin="0,0,0,5">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <UniformGrid Columns="2">
+                                                    <Button
+                                                        Command="{Binding SelectContextPopupTabCommand}"
+                                                        CommandParameter="0"
+                                                        Content="上下文"
+                                                        FontSize="11"
+                                                        Height="24"
+                                                        MinHeight="24"
+                                                        Padding="0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                                                <Setter Property="FontWeight" Value="Normal"/>
                                                                 <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsUsageStaleAfterMaintenance}" Value="True">
-                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    <DataTrigger Binding="{Binding ContextPopupTabIndex}" Value="0">
+                                                                        <Setter Property="Background" Value="{DynamicResource SurfacePrimaryBrush}"/>
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                                                        <Setter Property="FontWeight" Value="SemiBold"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-
-                                                    <!-- 三段 WindowMeter 进度条：已用 | 可用 | 维护预留 -->
-                                                    <Border CornerRadius="3" ClipToBounds="True" Height="7" Margin="0,0,0,5" Background="{DynamicResource BorderSubtleBrush}">
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="{Binding WindowUsedGridLength}"/>
-                                                                <ColumnDefinition Width="{Binding WindowFreeGridLength}"/>
-                                                                <ColumnDefinition Width="{Binding WindowReserveGridLength}"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <Border Grid.Column="0">
-                                                                <Border.Style>
-                                                                    <Style TargetType="Border">
-                                                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding ContextUsageLevel}" Value="1">
-                                                                                <Setter Property="Background" Value="{DynamicResource StatusWarningBrush}"/>
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding ContextUsageLevel}" Value="2">
-                                                                                <Setter Property="Background" Value="{DynamicResource StatusDangerBrush}"/>
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </Border.Style>
-                                                            </Border>
-                                                            <Border Grid.Column="1" Background="Transparent"/>
-                                                            <Border Grid.Column="2" Background="{DynamicResource StatusWarningBrush}" Opacity="0.32" ToolTip="自动维护预留空间（max(16k, 15%), ≤25%）"/>
-                                                        </Grid>
-                                                    </Border>
-
-                                                    <!-- 三段图例 -->
-                                                    <Grid Margin="0,0,0,7">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="*"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                                            <Border Width="6" Height="6" CornerRadius="1.5" Background="{DynamicResource AccentBrush}" Margin="0,0,4,0"/>
-                                                            <TextBlock Text="已用 " FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding WindowUsedLegendText}" FontFamily="{DynamicResource FontFamilyMono}" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                        </StackPanel>
-                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                            <Border Width="6" Height="6" CornerRadius="1.5" Background="{DynamicResource BorderDefaultBrush}" Margin="0,0,4,0"/>
-                                                            <TextBlock Text="可用 " FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding WindowFreeLegendText}" FontFamily="{DynamicResource FontFamilyMono}" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                        </StackPanel>
-                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                            <Border Width="6" Height="6" CornerRadius="1.5" Background="{DynamicResource StatusWarningBrush}" Opacity="0.55" Margin="0,0,4,0"/>
-                                                            <TextBlock Text="预留 " FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding WindowReserveLegendText}" FontFamily="{DynamicResource FontFamilyMono}" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                        </StackPanel>
-                                                    </Grid>
-
-                                                    <DockPanel LastChildFill="False" Margin="0,0,0,3">
-                                                        <TextBlock DockPanel.Dock="Left" Text="窗口占用" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
-                                                        <TextBlock
-                                                            DockPanel.Dock="Right"
-                                                            Text="{Binding ContextWindowText}"
-                                                            FontFamily="{DynamicResource FontFamilyMono}"
-                                                            FontSize="10.5"
-                                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                    </DockPanel>
-
-                                                    <DockPanel LastChildFill="False" Margin="0,0,0,3">
-                                                        <TextBlock DockPanel.Dock="Left" Text="最近请求" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
-                                                        <TextBlock
-                                                            DockPanel.Dock="Right"
-                                                            Text="{Binding ModelUsageSummaryText}"
-                                                            FontFamily="{DynamicResource FontFamilyMono}"
-                                                            FontSize="10.5"
-                                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                    </DockPanel>
-
-                                                    <DockPanel LastChildFill="False" Margin="0,0,0,3">
-                                                        <DockPanel.Style>
-                                                            <Style TargetType="DockPanel">
-                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button
+                                                        Command="{Binding SelectContextPopupTabCommand}"
+                                                        CommandParameter="1"
+                                                        Content="模型用量"
+                                                        FontSize="11"
+                                                        Height="24"
+                                                        MinHeight="24"
+                                                        Padding="0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                                                <Setter Property="FontWeight" Value="Normal"/>
                                                                 <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding HasReasoningTokens}" Value="True">
-                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    <DataTrigger Binding="{Binding ContextPopupTabIndex}" Value="1">
+                                                                        <Setter Property="Background" Value="{DynamicResource SurfacePrimaryBrush}"/>
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                                                        <Setter Property="FontWeight" Value="SemiBold"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
-                                                        </DockPanel.Style>
-                                                        <TextBlock DockPanel.Dock="Left" Text="推理思考" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
-                                                        <TextBlock
-                                                            DockPanel.Dock="Right"
-                                                            Text="{Binding ReasoningTokensText}"
-                                                            FontFamily="{DynamicResource FontFamilyMono}"
-                                                            FontSize="10.5"
-                                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                    </DockPanel>
-
-                                                    <DockPanel LastChildFill="False">
-                                                        <TextBlock DockPanel.Dock="Left" Text="累计消耗" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
-                                                        <TextBlock
-                                                            DockPanel.Dock="Right"
-                                                            Text="{Binding ContextTotalConsumedText}"
-                                                            FontFamily="{DynamicResource FontFamilyMono}"
-                                                            FontSize="10.5"
-                                                            FontWeight="SemiBold"
-                                                            Foreground="{DynamicResource AccentTextBrush}"/>
-                                                    </DockPanel>
-
-                                                    <!-- Prompt Cache 命中率条（CacheMeter） -->
-                                                    <StackPanel Margin="0,7,0,0">
-                                                        <StackPanel.Style>
-                                                            <Style TargetType="StackPanel">
-                                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding HasCacheTelemetry}" Value="True">
-                                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </StackPanel.Style>
-                                                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,6"/>
-                                                        <DockPanel LastChildFill="False" Margin="0,0,0,4">
-                                                            <TextBlock DockPanel.Dock="Left" Text="Prompt Cache" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding CacheSummaryText}" FontFamily="{DynamicResource FontFamilyMono}" FontSize="9.5" Foreground="{DynamicResource StatusSuccessBrush}"/>
-                                                        </DockPanel>
-                                                        <Border CornerRadius="2.5" ClipToBounds="True" Height="5" Background="{DynamicResource BorderSubtleBrush}">
-                                                            <Grid>
-                                                                <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="{Binding CacheReadGridLength}"/>
-                                                                    <ColumnDefinition Width="{Binding CacheWriteGridLength}"/>
-                                                                    <ColumnDefinition Width="{Binding CacheUncachedGridLength}"/>
-                                                                </Grid.ColumnDefinitions>
-                                                                <Border Grid.Column="0" Background="{DynamicResource StatusSuccessBrush}"/>
-                                                                <Border Grid.Column="1" Background="{DynamicResource StatusWarningBrush}" Opacity="0.8"/>
-                                                                <Border Grid.Column="2" Background="Transparent"/>
-                                                            </Grid>
-                                                        </Border>
-                                                    </StackPanel>
-                                                </StackPanel>
+                                                        </Button.Style>
+                                                    </Button>
+                                                </UniformGrid>
                                             </Border>
 
-                                            <!-- 区块 2：上下文体积（严格以 B / KB / MB 为单位） -->
-                                            <DockPanel LastChildFill="False" Margin="0,0,0,4">
-                                                <TextBlock
-                                                    DockPanel.Dock="Left"
-                                                    Text="上下文体积（B / KB / MB）"
-                                                    FontSize="11"
-                                                    FontWeight="SemiBold"
-                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                <TextBlock
-                                                    DockPanel.Dock="Right"
-                                                    Text="{Binding ContextUsageText}"
-                                                    FontFamily="{DynamicResource FontFamilyMono}"
-                                                    FontSize="11.5"
-                                                    FontWeight="SemiBold"
-                                                    Foreground="{DynamicResource AccentTextBrush}"/>
-                                            </DockPanel>
+                                            <!-- 页签 0：上下文（当前上下文窗口占用 + B/KB/MB 体积构成 + 裁剪/压缩） -->
+                                            <StackPanel>
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ContextPopupTabIndex}" Value="0">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Style>
 
-                                            <TextBlock
-                                                Text="{Binding ContextPopupSummary}"
-                                                FontSize="10.5"
-                                                Foreground="{DynamicResource TextMutedBrush}"
-                                                TextWrapping="Wrap"
-                                                Margin="0,0,0,8"/>
+                                                <!-- 卡片：上下文窗口（WindowMeter 三段条） -->
+                                                <Border
+                                                    Background="{DynamicResource SurfaceSecondaryBrush}"
+                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{DynamicResource RadiusSm}"
+                                                    Padding="10,8"
+                                                    Margin="0,0,0,10">
+                                                    <StackPanel>
+                                                        <DockPanel LastChildFill="False" Margin="0,0,0,5">
+                                                            <TextBlock
+                                                                DockPanel.Dock="Left"
+                                                                Text="上下文窗口"
+                                                                FontSize="10.5"
+                                                                FontWeight="SemiBold"
+                                                                Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Text="{Binding ContextPercentLabel}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="11"
+                                                                FontWeight="SemiBold"
+                                                                Foreground="{DynamicResource AccentTextBrush}"/>
+                                                        </DockPanel>
 
-                                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,8"/>
+                                                        <!-- 维护后旧用量过期提示 -->
+                                                        <TextBlock
+                                                            Text="{Binding StaleUsageNoticeText}"
+                                                            FontSize="10"
+                                                            Foreground="{DynamicResource StatusWarningBrush}"
+                                                            Margin="0,0,0,5">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsUsageStaleAfterMaintenance}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
 
-                                            <ItemsControl ItemsSource="{Binding ContextBreakdownItems}" Margin="0,0,0,10">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Grid Margin="0,0,0,6">
-                                                            <Grid.RowDefinitions>
-                                                                <RowDefinition Height="Auto"/>
-                                                                <RowDefinition Height="Auto"/>
-                                                            </Grid.RowDefinitions>
-                                                            <Grid Grid.Row="0" Margin="0,0,0,2">
+                                                        <!-- 三段 WindowMeter 进度条：已用 | 可用 | 维护预留 -->
+                                                        <Border CornerRadius="3" ClipToBounds="True" Height="7" Margin="0,0,0,5" Background="{DynamicResource BorderSubtleBrush}">
+                                                            <Grid>
                                                                 <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="*"/>
-                                                                    <ColumnDefinition Width="Auto"/>
-                                                                    <ColumnDefinition Width="46"/>
+                                                                    <ColumnDefinition Width="{Binding WindowUsedGridLength}"/>
+                                                                    <ColumnDefinition Width="{Binding WindowFreeGridLength}"/>
+                                                                    <ColumnDefinition Width="{Binding WindowReserveGridLength}"/>
                                                                 </Grid.ColumnDefinitions>
-                                                                <TextBlock
-                                                                    Grid.Column="0"
-                                                                    Text="{Binding Label}"
-                                                                    FontSize="11"
-                                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                                <TextBlock
-                                                                    Grid.Column="1"
-                                                                    Text="{Binding TokensText}"
-                                                                    FontFamily="{DynamicResource FontFamilyMono}"
-                                                                    FontSize="11"
-                                                                    Foreground="{DynamicResource TextPrimaryBrush}"
-                                                                    Margin="6,0"/>
-                                                                <TextBlock
-                                                                    Grid.Column="2"
-                                                                    Text="{Binding PercentText}"
-                                                                    FontFamily="{DynamicResource FontFamilyMono}"
-                                                                    FontSize="10.5"
-                                                                    Foreground="{DynamicResource TextMutedBrush}"
-                                                                    HorizontalAlignment="Right"/>
+                                                                <Border Grid.Column="0">
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding ContextUsageLevel}" Value="1">
+                                                                                    <Setter Property="Background" Value="{DynamicResource StatusWarningBrush}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding ContextUsageLevel}" Value="2">
+                                                                                    <Setter Property="Background" Value="{DynamicResource StatusDangerBrush}"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                </Border>
+                                                                <Border Grid.Column="1" Background="Transparent"/>
+                                                                <Border Grid.Column="2" Background="{DynamicResource StatusWarningBrush}" Opacity="0.32" ToolTip="自动维护预留空间（max(16k, 15%), ≤25%）"/>
                                                             </Grid>
-                                                            <ProgressBar
-                                                                Grid.Row="1"
-                                                                Height="3"
-                                                                Minimum="0"
-                                                                Maximum="100"
-                                                                Value="{Binding BarPercent, Mode=OneWay}"
-                                                                Foreground="{DynamicResource AccentBrush}"
-                                                                Background="{DynamicResource BorderSubtleBrush}"
-                                                                BorderThickness="0"/>
-                                                        </Grid>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
+                                                        </Border>
 
-                                            <UniformGrid Columns="2" Margin="0,0,-6,0">
-                                                <Button
-                                                    Style="{StaticResource SecondaryButton}"
-                                                    Command="{Binding PruneContextCommand}"
-                                                    Content="智能裁剪工具"
-                                                    FontSize="11"
-                                                    Height="26"
-                                                    MinHeight="26"
-                                                    Margin="0,0,6,0"
-                                                    ToolTip="使用模型审视冗余/被取代的工具调用，仅替换为简短注释而不删除原始历史"/>
-                                                <Button
-                                                    Style="{StaticResource SecondaryButton}"
-                                                    Command="{Binding CompactContextCommand}"
-                                                    Content="立即压缩上下文"
-                                                    FontSize="11"
-                                                    Height="26"
-                                                    MinHeight="26"
-                                                    Margin="0,0,6,0"
-                                                    ToolTip="生成结构化 Markdown 检查点归档早期对话，保留完整聊天记录"/>
-                                            </UniformGrid>
+                                                        <!-- 三段图例 -->
+                                                        <Grid Margin="0,0,0,6">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Border Width="6" Height="6" CornerRadius="1.5" Background="{DynamicResource AccentBrush}" Margin="0,0,4,0"/>
+                                                                <TextBlock Text="已用 " FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                                <TextBlock Text="{Binding WindowUsedLegendText}" FontFamily="{DynamicResource FontFamilyMono}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                <Border Width="6" Height="6" CornerRadius="1.5" Background="{DynamicResource BorderDefaultBrush}" Margin="0,0,4,0"/>
+                                                                <TextBlock Text="可用 " FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                                <TextBlock Text="{Binding WindowFreeLegendText}" FontFamily="{DynamicResource FontFamilyMono}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                                <Border Width="6" Height="6" CornerRadius="1.5" Background="{DynamicResource StatusWarningBrush}" Opacity="0.55" Margin="0,0,4,0"/>
+                                                                <TextBlock Text="预留 " FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                                <TextBlock Text="{Binding WindowReserveLegendText}" FontFamily="{DynamicResource FontFamilyMono}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                            </StackPanel>
+                                                        </Grid>
+
+                                                        <DockPanel LastChildFill="False">
+                                                            <TextBlock DockPanel.Dock="Left" Text="窗口容量" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Text="{Binding ContextWindowText}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="10.5"
+                                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </DockPanel>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <!-- 上下文体积构成（严格以 B / KB / MB 为单位） -->
+                                                <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                                    <TextBlock
+                                                        DockPanel.Dock="Left"
+                                                        Text="上下文构成（B / KB / MB）"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    <TextBlock
+                                                        DockPanel.Dock="Right"
+                                                        Text="{Binding ContextUsageText}"
+                                                        FontFamily="{DynamicResource FontFamilyMono}"
+                                                        FontSize="11.5"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{DynamicResource AccentTextBrush}"/>
+                                                </DockPanel>
+
+                                                <TextBlock
+                                                    Text="{Binding ContextPopupSummary}"
+                                                    FontSize="10.5"
+                                                    Foreground="{DynamicResource TextMutedBrush}"
+                                                    TextWrapping="Wrap"
+                                                    Margin="0,0,0,8"/>
+
+                                                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,8"/>
+
+                                                <ItemsControl ItemsSource="{Binding ContextBreakdownItems}" Margin="0,0,0,10">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Margin="0,0,0,6">
+                                                                <Grid.RowDefinitions>
+                                                                    <RowDefinition Height="Auto"/>
+                                                                    <RowDefinition Height="Auto"/>
+                                                                </Grid.RowDefinitions>
+                                                                <Grid Grid.Row="0" Margin="0,0,0,2">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                        <ColumnDefinition Width="Auto"/>
+                                                                        <ColumnDefinition Width="46"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock
+                                                                        Grid.Column="0"
+                                                                        Text="{Binding Label}"
+                                                                        FontSize="11"
+                                                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                                    <TextBlock
+                                                                        Grid.Column="1"
+                                                                        Text="{Binding TokensText}"
+                                                                        FontFamily="{DynamicResource FontFamilyMono}"
+                                                                        FontSize="11"
+                                                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                        Margin="6,0"/>
+                                                                    <TextBlock
+                                                                        Grid.Column="2"
+                                                                        Text="{Binding PercentText}"
+                                                                        FontFamily="{DynamicResource FontFamilyMono}"
+                                                                        FontSize="10.5"
+                                                                        Foreground="{DynamicResource TextMutedBrush}"
+                                                                        HorizontalAlignment="Right"/>
+                                                                </Grid>
+                                                                <ProgressBar
+                                                                    Grid.Row="1"
+                                                                    Height="3"
+                                                                    Minimum="0"
+                                                                    Maximum="100"
+                                                                    Value="{Binding BarPercent, Mode=OneWay}"
+                                                                    Foreground="{DynamicResource AccentBrush}"
+                                                                    Background="{DynamicResource BorderSubtleBrush}"
+                                                                    BorderThickness="0"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+
+                                                <UniformGrid Columns="2" Margin="0,0,-6,0">
+                                                    <Button
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        Command="{Binding PruneContextCommand}"
+                                                        Content="智能裁剪工具"
+                                                        FontSize="11"
+                                                        Height="26"
+                                                        MinHeight="26"
+                                                        Margin="0,0,6,0"
+                                                        ToolTip="使用模型审视冗余/被取代的工具调用，仅替换为简短注释而不删除原始历史"/>
+                                                    <Button
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        Command="{Binding CompactContextCommand}"
+                                                        Content="立即压缩上下文"
+                                                        FontSize="11"
+                                                        Height="26"
+                                                        MinHeight="26"
+                                                        Margin="0,0,6,0"
+                                                        ToolTip="生成结构化 Markdown 检查点归档早期对话，保留完整聊天记录"/>
+                                                </UniformGrid>
+                                            </StackPanel>
+
+                                            <!-- 页签 1：模型用量（API 真实计费消耗 + Prompt Cache 命中率） -->
+                                            <StackPanel>
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ContextPopupTabIndex}" Value="1">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Style>
+
+                                                <!-- 卡片：最近一次请求 -->
+                                                <Border
+                                                    Background="{DynamicResource SurfaceSecondaryBrush}"
+                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{DynamicResource RadiusSm}"
+                                                    Padding="10,8"
+                                                    Margin="0,0,0,8">
+                                                    <StackPanel>
+                                                        <TextBlock
+                                                            Text="最近一次请求（tokens）"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{DynamicResource TextSecondaryBrush}"
+                                                            Margin="0,0,0,6"/>
+
+                                                        <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                                            <TextBlock DockPanel.Dock="Left" Text="输入（Prompt）" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Text="{Binding LastInputTokensText}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="10.5"
+                                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </DockPanel>
+
+                                                        <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                                            <TextBlock DockPanel.Dock="Left" Text="输出（Completion）" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Text="{Binding LastOutputTokensText}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="10.5"
+                                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </DockPanel>
+
+                                                        <DockPanel LastChildFill="False">
+                                                            <DockPanel.Style>
+                                                                <Style TargetType="DockPanel">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasReasoningTokens}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </DockPanel.Style>
+                                                            <TextBlock DockPanel.Dock="Left" Text="推理思考（Reasoning）" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Text="{Binding ReasoningTokensText}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="10.5"
+                                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </DockPanel>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <!-- 卡片：会话累计消耗 -->
+                                                <Border
+                                                    Background="{DynamicResource SurfaceSecondaryBrush}"
+                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{DynamicResource RadiusSm}"
+                                                    Padding="10,8"
+                                                    Margin="0,0,0,8">
+                                                    <StackPanel>
+                                                        <TextBlock
+                                                            Text="会话累计消耗（tokens）"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{DynamicResource TextSecondaryBrush}"
+                                                            Margin="0,0,0,6"/>
+
+                                                        <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                                            <TextBlock DockPanel.Dock="Left" Text="累计输入" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Text="{Binding TotalInputTokensText}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="10.5"
+                                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </DockPanel>
+
+                                                        <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                                            <TextBlock DockPanel.Dock="Left" Text="累计输出" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Text="{Binding TotalOutputTokensText}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="10.5"
+                                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </DockPanel>
+
+                                                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,2,0,6"/>
+
+                                                        <DockPanel LastChildFill="False">
+                                                            <TextBlock DockPanel.Dock="Left" Text="累计总计" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Text="{Binding ContextTotalConsumedText}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="11"
+                                                                FontWeight="SemiBold"
+                                                                Foreground="{DynamicResource AccentTextBrush}"/>
+                                                        </DockPanel>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <!-- 卡片：Prompt Cache（CacheMeter） -->
+                                                <Border
+                                                    Background="{DynamicResource SurfaceSecondaryBrush}"
+                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{DynamicResource RadiusSm}"
+                                                    Padding="10,8">
+                                                    <StackPanel>
+                                                        <TextBlock
+                                                            Text="Prompt Cache 命中率"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{DynamicResource TextSecondaryBrush}"
+                                                            Margin="0,0,0,5"/>
+
+                                                        <StackPanel>
+                                                            <StackPanel.Style>
+                                                                <Style TargetType="StackPanel">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasCacheTelemetry}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </StackPanel.Style>
+                                                            <TextBlock
+                                                                Text="{Binding CacheSummaryText}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="10"
+                                                                Foreground="{DynamicResource StatusSuccessBrush}"
+                                                                TextWrapping="Wrap"
+                                                                Margin="0,0,0,5"/>
+                                                            <Border CornerRadius="2.5" ClipToBounds="True" Height="6" Background="{DynamicResource BorderSubtleBrush}">
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="{Binding CacheReadGridLength}"/>
+                                                                        <ColumnDefinition Width="{Binding CacheWriteGridLength}"/>
+                                                                        <ColumnDefinition Width="{Binding CacheUncachedGridLength}"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <Border Grid.Column="0" Background="{DynamicResource StatusSuccessBrush}"/>
+                                                                    <Border Grid.Column="1" Background="{DynamicResource StatusWarningBrush}" Opacity="0.8"/>
+                                                                    <Border Grid.Column="2" Background="Transparent"/>
+                                                                </Grid>
+                                                            </Border>
+                                                        </StackPanel>
+
+                                                        <TextBlock
+                                                            Text="当前请求未上报 Prompt Cache 统计"
+                                                            FontSize="10.5"
+                                                            Foreground="{DynamicResource TextMutedBrush}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasCacheTelemetry}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
                                         </StackPanel>
                                     </Border>
                                 </Popup>

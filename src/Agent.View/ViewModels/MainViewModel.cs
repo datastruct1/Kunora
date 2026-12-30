@@ -346,6 +346,7 @@ namespace Agent.View.ViewModels
                 () => CancelPendingRewind(), () => HasPendingRewind);
             RemovePendingImageCommand = new RelayCommand<PendingImageViewModel>(RemovePendingImage);
             ToggleContextPopupCommand = new RelayCommand(ToggleContextPopup);
+            SelectContextPopupTabCommand = new RelayCommand<object>(SelectContextPopupTab);
 
             LoadInitialSession();
             SettingViewModel.TriggerSilentUpdateCheck();
@@ -426,6 +427,42 @@ namespace Agent.View.ViewModels
         {
             get => _contextUsageLevel;
             private set => SetProperty(ref _contextUsageLevel, value, nameof(ContextUsageLevel));
+        }
+
+        private int _contextPopupTabIndex;
+        /// <summary>上下文弹窗页签：0 = 上下文（窗口与体积构成），1 = 模型用量（请求与累计 tokens、缓存命中）。</summary>
+        public int ContextPopupTabIndex
+        {
+            get => _contextPopupTabIndex;
+            set => SetProperty(ref _contextPopupTabIndex, value, nameof(ContextPopupTabIndex));
+        }
+
+        private string _lastInputTokensText = "null";
+        public string LastInputTokensText
+        {
+            get => _lastInputTokensText;
+            private set => SetProperty(ref _lastInputTokensText, value, nameof(LastInputTokensText));
+        }
+
+        private string _lastOutputTokensText = "null";
+        public string LastOutputTokensText
+        {
+            get => _lastOutputTokensText;
+            private set => SetProperty(ref _lastOutputTokensText, value, nameof(LastOutputTokensText));
+        }
+
+        private string _totalInputTokensText = "null";
+        public string TotalInputTokensText
+        {
+            get => _totalInputTokensText;
+            private set => SetProperty(ref _totalInputTokensText, value, nameof(TotalInputTokensText));
+        }
+
+        private string _totalOutputTokensText = "null";
+        public string TotalOutputTokensText
+        {
+            get => _totalOutputTokensText;
+            private set => SetProperty(ref _totalOutputTokensText, value, nameof(TotalOutputTokensText));
         }
 
         private string _contextPopupSummary = string.Empty;
@@ -914,6 +951,7 @@ namespace Agent.View.ViewModels
         public ICommand CancelRewindCommand { get; }
         public ICommand RemovePendingImageCommand { get; }
         public ICommand ToggleContextPopupCommand { get; }
+        public ICommand SelectContextPopupTabCommand { get; }
 
         public bool CanUndoLastChanges
         {
@@ -2736,6 +2774,17 @@ namespace Agent.View.ViewModels
             IsContextPopupOpen = !IsContextPopupOpen;
         }
 
+        private void SelectContextPopupTab(object parameter)
+        {
+            if (parameter == null)
+                return;
+
+            if (int.TryParse(parameter.ToString(), out var tabIndex))
+            {
+                ContextPopupTabIndex = tabIndex == 1 ? 1 : 0;
+            }
+        }
+
         private static Geometry BuildRingArcGeometry(double percent)
         {
             var clamped = Math.Max(0.0, Math.Min(100.0, percent));
@@ -2797,6 +2846,8 @@ namespace Agent.View.ViewModels
             var lastCacheWrite = 0;
             var lastReasoning = 0;
             long totalConsumed = 0;
+            long totalInput = 0;
+            long totalOutput = 0;
             long totalReasoning = 0;
             var hasAssistantReply = false;
             var isStale = false;
@@ -2811,6 +2862,8 @@ namespace Agent.View.ViewModels
                     lastCacheWrite = _currentSession.LastCacheWriteTokens;
                     lastReasoning = _currentSession.LastReasoningTokens;
                     totalConsumed = _currentSession.TotalTokensConsumed;
+                    totalInput = _currentSession.TotalInputTokens;
+                    totalOutput = _currentSession.TotalOutputTokens;
                     totalReasoning = _currentSession.TotalReasoningTokens;
                     isStale = _currentSession.IsUsageStaleAfterMaintenance;
                     hasAssistantReply = _currentSession.Messages != null &&
@@ -2829,7 +2882,7 @@ namespace Agent.View.ViewModels
                                       (lastPromptTokens > 0 || totalConsumed > 0 || hasAssistantReply);
 
             var reservePct = reserveTokens * 100.0 / maxTokens;
-            WindowReserveLegendText = FormatCompactTokens(reserveTokens) + " tokens";
+            WindowReserveLegendText = FormatCompactTokens(reserveTokens);
 
             if (!hasProviderResponse)
             {
@@ -2840,6 +2893,10 @@ namespace Agent.View.ViewModels
                 ContextUsageText = "null";
                 ContextWindowText = $"null / {maxLabel} tokens";
                 ModelUsageSummaryText = "null";
+                LastInputTokensText = "null";
+                LastOutputTokensText = "null";
+                TotalInputTokensText = "null";
+                TotalOutputTokensText = "null";
                 ContextTotalConsumedText = "null";
                 WindowUsedLegendText = "null";
                 WindowFreeLegendText = "null";
@@ -2852,7 +2909,7 @@ namespace Agent.View.ViewModels
                 HasReasoningTokens = false;
                 ReasoningTokensText = string.Empty;
                 ContextPopupSummary = $"尚未发起对话请求 · 已加载 {breakdown.ToolCount} 个工具/技能";
-                ContextUsageToolTip = $"尚未发起请求（上下文：null · 模型上限 {maxLabel} tokens）· 点击查看详情";
+                ContextUsageToolTip = $"尚未发起请求（上下文：null · 窗口上限 {maxLabel} tokens）· 点击查看上下文与模型用量";
 
                 ContextBreakdownItems.Clear();
                 AddNullBreakdownRow("系统提示与规则");
@@ -2875,14 +2932,16 @@ namespace Agent.View.ViewModels
 
             ContextUsagePercent = percent;
             ContextRingArcGeometry = BuildRingArcGeometry(percent);
-            ContextPercentLabel = percent.ToString(percent >= 10.0 ? "0" : "0.1", CultureInfo.InvariantCulture) + "%";
+            ContextPercentLabel = percent >= 10.0
+                ? percent.ToString("0", CultureInfo.InvariantCulture) + "%"
+                : (percent > 0.0 ? percent.ToString("0.0", CultureInfo.InvariantCulture) + "%" : "0%");
             ContextUsageLevel = displayTokens >= maxTokens - reserveTokens ? 2 : (percent >= 75.0 ? 1 : 0);
 
             WindowUsedGridLength = new GridLength(usedPctClamped, GridUnitType.Star);
             WindowFreeGridLength = new GridLength(freePct, GridUnitType.Star);
             WindowReserveGridLength = new GridLength(Math.Min(reservePct, Math.Max(0.0, 100.0 - usedPctClamped)), GridUnitType.Star);
-            WindowUsedLegendText = FormatCompactTokens(displayTokens) + " tokens";
-            WindowFreeLegendText = FormatCompactTokens(breakdown.FreeTokens) + " tokens";
+            WindowUsedLegendText = (isStale ? "≈ " : string.Empty) + FormatCompactTokens(displayTokens);
+            WindowFreeLegendText = FormatCompactTokens(breakdown.FreeTokens);
 
             // CacheMeter（Prompt Cache 命中率）
             if (!isStale && lastPromptTokens > 0 && (lastCacheRead > 0 || lastCacheWrite > 0))
@@ -2894,8 +2953,8 @@ namespace Agent.View.ViewModels
                 CacheWriteGridLength = new GridLength(writeShare, GridUnitType.Star);
                 CacheUncachedGridLength = new GridLength(uncachedShare, GridUnitType.Star);
                 CacheSummaryText = lastCacheWrite > 0
-                    ? $"命中 {readShare.ToString("0.1", CultureInfo.InvariantCulture)}%（读取 {FormatCompactTokens(lastCacheRead)} · 写入 {FormatCompactTokens(lastCacheWrite)} tokens）"
-                    : $"命中 {readShare.ToString("0.1", CultureInfo.InvariantCulture)}%（读取 {FormatCompactTokens(lastCacheRead)} tokens）";
+                    ? $"命中 {readShare.ToString("0.0", CultureInfo.InvariantCulture)}%（读取 {FormatCompactTokens(lastCacheRead)} · 写入 {FormatCompactTokens(lastCacheWrite)} tokens）"
+                    : $"命中 {readShare.ToString("0.0", CultureInfo.InvariantCulture)}%（读取 {FormatCompactTokens(lastCacheRead)} tokens）";
                 HasCacheTelemetry = true;
             }
             else
@@ -2922,14 +2981,34 @@ namespace Agent.View.ViewModels
             var totalBytes = Math.Max(0L, breakdown.TotalContextBytes);
             ContextUsageText = FormatByteSize(totalBytes);
 
-            // 模型用量（严格使用 tokens 单位）
-            ContextWindowText = $"{FormatCompactTokens(displayTokens)} / {maxLabel} tokens";
-            ModelUsageSummaryText = (!isStale && lastPromptTokens > 0)
-                ? $"输入 {FormatCompactTokens(lastPromptTokens)} / 输出 {FormatCompactTokens(lastCompletionTokens)} tokens"
-                : $"估算 {FormatCompactTokens(displayTokens)} tokens";
+            // 上下文窗口容量（当前单次请求窗口占用）
+            ContextWindowText = (isStale ? "≈ " : string.Empty) + $"{FormatCompactTokens(displayTokens)} / {maxLabel} tokens";
+
+            // 模型用量（API 真实计费消耗，严格使用 tokens 单位）
+            if (!isStale && lastPromptTokens > 0)
+            {
+                LastInputTokensText = FormatCompactTokens(lastPromptTokens) + " tokens";
+                LastOutputTokensText = FormatCompactTokens(lastCompletionTokens) + " tokens";
+                ModelUsageSummaryText = $"输入 {FormatCompactTokens(lastPromptTokens)} / 输出 {FormatCompactTokens(lastCompletionTokens)} tokens";
+            }
+            else if (isStale)
+            {
+                LastInputTokensText = "待下次请求刷新";
+                LastOutputTokensText = "待下次请求刷新";
+                ModelUsageSummaryText = "待下次请求刷新";
+            }
+            else
+            {
+                LastInputTokensText = "null";
+                LastOutputTokensText = "null";
+                ModelUsageSummaryText = "null";
+            }
+
+            TotalInputTokensText = totalInput > 0 ? FormatTotalTokens(totalInput) : "null";
+            TotalOutputTokensText = totalOutput > 0 ? FormatTotalTokens(totalOutput) : "null";
             ContextTotalConsumedText = totalConsumed > 0 ? FormatTotalTokens(totalConsumed) : "null";
 
-            ContextUsageToolTip = $"上下文体积：{ContextUsageText} · 模型用量：{ContextWindowText}（{ContextPercentLabel}）· 点击查看详情";
+            ContextUsageToolTip = $"上下文窗口：{ContextWindowText}（{ContextPercentLabel}）· 体积 {ContextUsageText} · 累计消耗 {ContextTotalConsumedText} · 点击查看详情";
 
             ContextBreakdownItems.Clear();
             var denomBytes = Math.Max(1L, totalBytes);
@@ -2946,25 +3025,25 @@ namespace Agent.View.ViewModels
             if (bytes < 1024)
                 return bytes.ToString(CultureInfo.InvariantCulture) + " B";
             if (bytes < 1024L * 1024L)
-                return (bytes / 1024.0).ToString("0.1", CultureInfo.InvariantCulture) + " KB";
-            return (bytes / (1024.0 * 1024.0)).ToString("0.2", CultureInfo.InvariantCulture) + " MB";
+                return (bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " KB";
+            return (bytes / (1024.0 * 1024.0)).ToString("0.00", CultureInfo.InvariantCulture) + " MB";
         }
 
         private static string FormatCompactTokens(int tokens)
         {
             if (tokens >= 1000000)
-                return (tokens / 1000000.0).ToString("0.2", CultureInfo.InvariantCulture) + "M";
+                return (tokens / 1000000.0).ToString("0.00", CultureInfo.InvariantCulture) + "M";
             if (tokens >= 1000)
-                return (tokens / 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + "k";
+                return (tokens / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "k";
             return tokens.ToString(CultureInfo.InvariantCulture);
         }
 
         private static string FormatTotalTokens(long tokens)
         {
             if (tokens >= 1000000)
-                return (tokens / 1000000.0).ToString("0.2", CultureInfo.InvariantCulture) + "M tokens";
+                return (tokens / 1000000.0).ToString("0.00", CultureInfo.InvariantCulture) + "M tokens";
             if (tokens >= 1000)
-                return (tokens / 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + "k tokens";
+                return (tokens / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "k tokens";
             return tokens.ToString(CultureInfo.InvariantCulture) + " tokens";
         }
 
@@ -2986,7 +3065,7 @@ namespace Agent.View.ViewModels
             {
                 Label = label,
                 TokensText = FormatByteSize(bytes),
-                PercentText = pct >= 0.1 ? pct.ToString("0.1", CultureInfo.InvariantCulture) + "%" : "0%",
+                PercentText = pct >= 0.1 ? pct.ToString("0.0", CultureInfo.InvariantCulture) + "%" : "0%",
                 BarPercent = pct
             });
         }
