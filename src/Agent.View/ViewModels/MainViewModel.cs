@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -2751,28 +2752,28 @@ namespace Agent.View.ViewModels
         private static string FormatByteSize(long bytes)
         {
             if (bytes < 1024)
-                return $"{bytes} B";
+                return bytes.ToString(CultureInfo.InvariantCulture) + " B";
             if (bytes < 1024L * 1024L)
-                return $"{bytes / 1024.0:0.1} KB";
-            return $"{bytes / (1024.0 * 1024.0):0.2} MB";
+                return (bytes / 1024.0).ToString("0.1", CultureInfo.InvariantCulture) + " KB";
+            return (bytes / (1024.0 * 1024.0)).ToString("0.2", CultureInfo.InvariantCulture) + " MB";
         }
 
         private static string FormatCompactTokens(int tokens)
         {
             if (tokens >= 1000000)
-                return $"{tokens / 1000000.0:0.2}M";
+                return (tokens / 1000000.0).ToString("0.2", CultureInfo.InvariantCulture) + "M";
             if (tokens >= 1000)
-                return $"{tokens / 1000.0:0.1}k";
-            return tokens.ToString();
+                return (tokens / 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + "k";
+            return tokens.ToString(CultureInfo.InvariantCulture);
         }
 
         private static string FormatTotalTokens(long tokens)
         {
             if (tokens >= 1000000)
-                return $"{tokens / 1000000.0:0.2}M tokens";
+                return (tokens / 1000000.0).ToString("0.2", CultureInfo.InvariantCulture) + "M tokens";
             if (tokens >= 1000)
-                return $"{tokens / 1000.0:0.1}k tokens";
-            return $"{tokens} tokens";
+                return (tokens / 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + "k tokens";
+            return tokens.ToString(CultureInfo.InvariantCulture) + " tokens";
         }
 
         private void AddNullBreakdownRow(string label)
@@ -2793,7 +2794,7 @@ namespace Agent.View.ViewModels
             {
                 Label = label,
                 TokensText = FormatByteSize(bytes),
-                PercentText = pct >= 0.1 ? $"{pct:0.1}%" : "0%",
+                PercentText = pct >= 0.1 ? pct.ToString("0.1", CultureInfo.InvariantCulture) + "%" : "0%",
                 BarPercent = pct
             });
         }
