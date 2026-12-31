@@ -92,3 +92,43 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename:
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\{#AppExeName}"; Flags: nowait skipifnotsilent
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\WebAssets"
+Type: filesandordirs; Name: "{app}\runtimes"
+Type: filesandordirs; Name: "{app}"
+
+[Code]
+procedure KillRunningKunora();
+var
+  ResultCode: Integer;
+begin
+  // 卸载或覆盖安装前强制结束正在运行的 Kunora 及其 WebView2/MCP 子进程树，防止 exe/dll 被占用导致卸载残留
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(400);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  KillRunningKunora();
+  Result := True;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  KillRunningKunora();
+  Result := True;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    KillRunningKunora();
+  end
+  else if CurUninstallStep = usPostUninstall then
+  begin
+    // 二次兜底清理安装目录内热更新新增的所有残留文件
+    DelTree(ExpandConstant('{app}'), True, True, True);
+  end;
+end;
