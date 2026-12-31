@@ -498,8 +498,7 @@
                             VerticalScrollBarVisibility="Auto"
                             HorizontalScrollBarVisibility="Disabled">
                             <StackPanel
-                                Margin="22,18,22,20"
-                                MaxWidth="660"
+                                Margin="28,20,28,28"
                                 HorizontalAlignment="Stretch">
                                 <TextBlock
                                     Text="供应商连接配置"
@@ -682,17 +681,24 @@
                                                     </Style.Triggers>
                                                 </Style>
                                             </ScrollViewer.Style>
-                                            <ItemsControl ItemsSource="{Binding ModelOptions}" Padding="4,4">
+                                            <ItemsControl ItemsSource="{Binding ModelOptions}" Padding="6,4">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <CheckBox
-                                                            IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                            Content="{Binding ModelId}"
-                                                            FontFamily="{DynamicResource FontFamilyMono}"
-                                                            FontSize="{DynamicResource FontSizeSmall}"
-                                                            Foreground="{DynamicResource TextPrimaryBrush}"
-                                                            Margin="6,4"
-                                                            Cursor="Hand"/>
+                                                        <DockPanel LastChildFill="True" Margin="6,5">
+                                                            <CheckBox
+                                                                DockPanel.Dock="Right"
+                                                                Style="{StaticResource ToggleSwitchCheckBox}"
+                                                                IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                VerticalAlignment="Center"
+                                                                Margin="12,0,0,0"/>
+                                                            <TextBlock
+                                                                Text="{Binding ModelId}"
+                                                                FontFamily="{DynamicResource FontFamilyMono}"
+                                                                FontSize="{DynamicResource FontSizeSmall}"
+                                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                TextTrimming="CharacterEllipsis"
+                                                                VerticalAlignment="Center"/>
+                                                        </DockPanel>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
@@ -817,7 +823,7 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <StackPanel Margin="22,18,22,24" MaxWidth="720" HorizontalAlignment="Stretch">
+                    <StackPanel Margin="28,20,28,28" HorizontalAlignment="Stretch">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -1164,7 +1170,7 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <StackPanel Margin="22,18,22,20" MaxWidth="660" HorizontalAlignment="Stretch">
+                    <StackPanel Margin="28,20,28,28" HorizontalAlignment="Stretch">
                         <TextBlock
                             Text="工具与安全"
                             FontSize="{DynamicResource FontSizeTitle}"
@@ -1401,12 +1407,10 @@
                                             </StackPanel>
                                             <CheckBox
                                                 Grid.Column="1"
+                                                Style="{StaticResource ToggleSwitchCheckBox}"
                                                 IsChecked="{Binding IsEnabled, Mode=TwoWay}"
-                                                Content="启用"
                                                 VerticalAlignment="Center"
-                                                Cursor="Hand"
-                                                Foreground="{DynamicResource TextSecondaryBrush}"
-                                                FontSize="{DynamicResource FontSizeCaption}"/>
+                                                ToolTip="启用 / 禁用此工具"/>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -1561,7 +1565,7 @@
 
                     <!-- 右侧 MCP 服务详情与独立更新通道 -->
                     <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Margin="22,18,22,24" MaxWidth="660" HorizontalAlignment="Stretch">
+                        <StackPanel Margin="28,20,28,28" HorizontalAlignment="Stretch">
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -1719,6 +1723,7 @@
                                                 Foreground="{DynamicResource TextPrimaryBrush}"/>
                                             <CheckBox
                                                 Grid.Column="1"
+                                                Style="{StaticResource ToggleSwitchCheckBox}"
                                                 IsChecked="{Binding McpEnabled, Mode=TwoWay}"
                                                 Content="启动软件时自动挂载"
                                                 Foreground="{DynamicResource TextSecondaryBrush}"
@@ -1941,6 +1946,7 @@
                                             </StackPanel>
                                             <CheckBox
                                                 Grid.Column="1"
+                                                Style="{StaticResource ToggleSwitchCheckBox}"
                                                 IsChecked="{Binding IsEnabled, Mode=TwoWay}"
                                                 VerticalAlignment="Center"
                                                 ToolTip="启用 / 禁用此技能"/>
@@ -1953,7 +1959,7 @@
 
                     <!-- 右侧 Skill 编辑器 -->
                     <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Margin="22,18,22,24" MaxWidth="680" HorizontalAlignment="Stretch">
+                        <StackPanel Margin="28,20,28,28" HorizontalAlignment="Stretch">
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -2041,6 +2047,7 @@
                                     </StackPanel>
                                     <CheckBox
                                         Grid.Column="1"
+                                        Style="{StaticResource ToggleSwitchCheckBox}"
                                         IsChecked="{Binding SkillIsEnabled, Mode=TwoWay}"
                                         Content="启用该技能"
                                         VerticalAlignment="Center"
@@ -2083,36 +2090,91 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <StackPanel Margin="22,18,22,24" MaxWidth="680" HorizontalAlignment="Stretch">
+                    <StackPanel Margin="28,20,28,28" HorizontalAlignment="Stretch">
                         <TextBlock
-                            Text="关于 Kunora 与软件更新"
+                            Text="关于 Kunora"
                             FontSize="{DynamicResource FontSizeTitle}"
                             FontWeight="SemiBold"
-                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <TextBlock
-                            Text="KUNORA · UNIVERSAL DESKTOP AI AGENT WORKBENCH"
-                            FontFamily="{DynamicResource FontFamilyMono}"
-                            FontSize="{DynamicResource FontSizeCaption}"
-                            Foreground="{DynamicResource AccentTextBrush}"
-                            Margin="0,4,0,14"/>
+                            Foreground="{DynamicResource TextPrimaryBrush}"
+                            Margin="0,0,0,14"/>
 
-                        <!-- 定位与内置扩展说明 -->
+                        <!-- 软件介绍与作者链接 -->
                         <Border
-                            Background="{DynamicResource SurfaceSecondaryBrush}"
+                            Background="{DynamicResource SurfacePrimaryBrush}"
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1"
                             CornerRadius="{DynamicResource RadiusSm}"
-                            Padding="14,11"
+                            Padding="16,14"
                             Margin="0,0,0,14">
-                            <TextBlock
-                                Text="Kunora 是一款通用桌面 AI Agent 工作台，并非绑定单一领域的专用工具。软件默认内置「西门子 TIA MCP 服务」与「TIA 工程规范 Skill」作为可选扩展预设，但默认均处于关闭状态——需要时可在「MCP 服务 / Skills 技能」中按需启用或独立更新，不需要时也可直接移除，完全作为通用 Agent 使用。"
-                                FontSize="{DynamicResource FontSizeCaption}"
-                                Foreground="{DynamicResource TextSecondaryBrush}"
-                                TextWrapping="Wrap"
-                                LineHeight="19"/>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="软件介绍"
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Margin="0,0,0,8"/>
+
+                                <TextBlock
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    Foreground="{DynamicResource TextSecondaryBrush}"
+                                    TextWrapping="Wrap"
+                                    LineHeight="22"
+                                    Margin="0,0,0,8">
+                                    <Run Text="Kunora" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <Run Text=" 是一款面向软件开发、自动化与日常工程任务的"/>
+                                    <Run Text="通用桌面 AI Agent 工作台" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <Run Text="，支持多模型对话、本地文件读写、交互式集成终端、内置浏览器以及 MCP 与 Skills 扩展。"/>
+                                </TextBlock>
+
+                                <TextBlock
+                                    FontSize="{DynamicResource FontSizeSmall}"
+                                    Foreground="{DynamicResource TextSecondaryBrush}"
+                                    TextWrapping="Wrap"
+                                    LineHeight="22"
+                                    Margin="0,0,0,12">
+                                    <Run Text="软件内置了"/>
+                                    <Run Text="西门子 TIA Portal MCP 服务" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <Run Text="与"/>
+                                    <Run Text=" TIA 工程规范 Skill" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <Run Text="作为可选扩展预设（默认关闭），需要时可在对应设置页一键启用或独立更新，不需要时也可直接移除。"/>
+                                </TextBlock>
+
+                                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,10"/>
+
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock
+                                        Text="作者与项目："
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,6,0"/>
+                                    <Button
+                                        Style="{StaticResource GhostButton}"
+                                        Command="{Binding OpenAuthorLinkCommand}"
+                                        Content="GitHub @datastruct1"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource AccentTextBrush}"
+                                        Height="26"
+                                        MinHeight="26"
+                                        Padding="8,0"
+                                        Margin="0,0,6,0"
+                                        ToolTip="打开作者 GitHub 主页 (https://github.com/datastruct1)"/>
+                                    <Button
+                                        Style="{StaticResource GhostButton}"
+                                        Command="{Binding OpenRepoLinkCommand}"
+                                        Content="Kunora 项目仓库"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource AccentTextBrush}"
+                                        Height="26"
+                                        MinHeight="26"
+                                        Padding="8,0"
+                                        ToolTip="打开 Kunora 项目仓库 (https://github.com/datastruct1/Kunora)"/>
+                                </WrapPanel>
+                            </StackPanel>
                         </Border>
 
-                        <!-- Kunora 本体版本卡片 -->
+                        <!-- 软件更新 -->
                         <Border
                             Background="{DynamicResource SurfacePrimaryBrush}"
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -2126,36 +2188,28 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock
-                                            Text="Kunora 本体更新通道"
-                                            FontSize="{DynamicResource FontSizeSmall}"
-                                            FontWeight="SemiBold"
-                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <TextBlock
-                                            Text="此通道仅更新 Kunora 客户端本身；外部 MCP 服务（如西门子 TIA MCP）在「MCP 服务」页走各自独立仓库热更新。"
-                                            FontSize="{DynamicResource FontSizeCaption}"
-                                            Foreground="{DynamicResource TextMutedBrush}"
-                                            TextWrapping="Wrap"
-                                            Margin="0,3,0,0"/>
-                                    </StackPanel>
+                                    <TextBlock
+                                        Grid.Column="0"
+                                        Text="软件更新"
+                                        FontSize="{DynamicResource FontSizeSmall}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                        VerticalAlignment="Center"/>
                                     <Button
                                         Grid.Column="1"
                                         Style="{StaticResource PrimaryButton}"
                                         Command="{Binding CheckUpdateCommand}"
                                         Content="检查更新"
-                                        Padding="12,5"
-                                        VerticalAlignment="Top"
-                                        Margin="12,0,0,0"/>
+                                        Padding="12,5"/>
                                 </Grid>
 
-                                <UniformGrid Columns="3" Margin="0,0,-8,4">
+                                <UniformGrid Columns="2" Margin="0,0,-8,12">
                                     <Border
                                         Background="{DynamicResource SurfaceSecondaryBrush}"
                                         BorderBrush="{DynamicResource BorderSubtleBrush}"
                                         BorderThickness="1"
                                         CornerRadius="{DynamicResource RadiusSm}"
-                                        Padding="10,8"
+                                        Padding="12,9"
                                         Margin="0,0,8,0">
                                         <StackPanel>
                                             <TextBlock
@@ -2164,7 +2218,6 @@
                                                 Foreground="{DynamicResource TextMutedBrush}"/>
                                             <TextBlock
                                                 Text="{Binding CurrentKAgentVersionText}"
-                                                FontFamily="{DynamicResource FontFamilyMono}"
                                                 FontSize="{DynamicResource FontSizeSubtitle}"
                                                 FontWeight="SemiBold"
                                                 Foreground="{DynamicResource TextPrimaryBrush}"
@@ -2177,60 +2230,25 @@
                                         BorderBrush="{DynamicResource BorderSubtleBrush}"
                                         BorderThickness="1"
                                         CornerRadius="{DynamicResource RadiusSm}"
-                                        Padding="10,8"
+                                        Padding="12,9"
                                         Margin="0,0,8,0">
                                         <StackPanel>
                                             <TextBlock
-                                                Text="GitHub 最新版本"
+                                                Text="最新版本"
                                                 FontSize="{DynamicResource FontSizeCaption}"
                                                 Foreground="{DynamicResource TextMutedBrush}"/>
                                             <TextBlock
                                                 Text="{Binding LatestVersionText}"
-                                                FontFamily="{DynamicResource FontFamilyMono}"
-                                                FontSize="{DynamicResource FontSizeSmall}"
+                                                FontSize="{DynamicResource FontSizeSubtitle}"
                                                 FontWeight="SemiBold"
                                                 Foreground="{DynamicResource AccentTextBrush}"
                                                 TextTrimming="CharacterEllipsis"
                                                 ToolTip="{Binding LatestVersionText}"
-                                                Margin="0,5,0,0"/>
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border
-                                        Background="{DynamicResource SurfaceSecondaryBrush}"
-                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="{DynamicResource RadiusSm}"
-                                        Padding="10,8"
-                                        Margin="0,0,8,0">
-                                        <StackPanel>
-                                            <TextBlock
-                                                Text="更新源仓库"
-                                                FontSize="{DynamicResource FontSizeCaption}"
-                                                Foreground="{DynamicResource TextMutedBrush}"/>
-                                            <TextBlock
-                                                Text="{Binding KAgentUpdateRepoText}"
-                                                FontFamily="{DynamicResource FontFamilyMono}"
-                                                FontSize="{DynamicResource FontSizeCaption}"
-                                                FontWeight="SemiBold"
-                                                Foreground="{DynamicResource TextSecondaryBrush}"
-                                                TextTrimming="CharacterEllipsis"
-                                                Margin="0,6,0,0"/>
+                                                Margin="0,3,0,0"/>
                                         </StackPanel>
                                     </Border>
                                 </UniformGrid>
-                            </StackPanel>
-                        </Border>
 
-                        <!-- 更新操作与进度卡片 -->
-                        <Border
-                            Background="{DynamicResource SurfacePrimaryBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="1"
-                            CornerRadius="{DynamicResource RadiusSm}"
-                            Padding="16,14"
-                            Margin="0,0,0,14">
-                            <StackPanel>
                                 <TextBlock
                                     Text="{Binding UpdateStatusMessage}"
                                     FontSize="{DynamicResource FontSizeSmall}"
@@ -2259,7 +2277,7 @@
                                     </ProgressBar.Style>
                                 </ProgressBar>
 
-                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
                                     <Button
                                         Style="{StaticResource PrimaryButton}"
                                         Command="{Binding UpdateKAgentCommand}"
@@ -2273,10 +2291,10 @@
                                         Margin="0,0,0,6"/>
                                 </WrapPanel>
 
-                                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,12"/>
+                                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,10"/>
 
                                 <TextBlock
-                                    Text="下载加速镜像前缀（可选，同时适用于 Kunora 与 MCP 独立更新通道，留空直连 GitHub）"
+                                    Text="下载加速镜像前缀（可选，留空直连 GitHub）"
                                     FontSize="{DynamicResource FontSizeCaption}"
                                     Foreground="{DynamicResource TextMutedBrush}"
                                     Margin="0,0,0,6"/>
@@ -2293,8 +2311,7 @@
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1"
                             CornerRadius="{DynamicResource RadiusSm}"
-                            Padding="16,12"
-                            Margin="0,0,0,14">
+                            Padding="16,12">
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -2318,26 +2335,12 @@
                                     BorderThickness="0"
                                     Background="Transparent"
                                     Foreground="{DynamicResource TextSecondaryBrush}"
-                                    FontSize="{DynamicResource FontSizeCaption}"
+                                    FontSize="{DynamicResource FontSizeSmall}"
                                     TextWrapping="Wrap"
                                     AcceptsReturn="True"
                                     MaxHeight="220"
                                     VerticalScrollBarVisibility="Auto"/>
                             </StackPanel>
-                        </Border>
-
-                        <Border
-                            Background="{DynamicResource SurfaceSecondaryBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="1"
-                            CornerRadius="{DynamicResource RadiusSm}"
-                            Padding="14,10">
-                            <TextBlock
-                                Text="提示：配置、MCP 列表、Skills 与对话记录均保存在 %LocalAppData%\PortalAgent，更新 Kunora 客户端不会丢失任何配置或已安装的 MCP 服务。"
-                                FontSize="{DynamicResource FontSizeCaption}"
-                                Foreground="{DynamicResource TextSecondaryBrush}"
-                                TextWrapping="Wrap"
-                                LineHeight="19"/>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>

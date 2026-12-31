@@ -255,6 +255,8 @@ namespace Agent.View.ViewModels
             CheckUpdateCommand = new RelayCommand(async () => await CheckForUpdatesAsync(silent: false), () => !IsCheckingUpdate && !IsUpdating);
             UpdateKAgentCommand = new RelayCommand(async () => await UpdateKAgentAsync(), () => CanUpdateKAgent);
             OpenReleasesPageCommand = new RelayCommand(OpenReleasesPage);
+            OpenAuthorLinkCommand = new RelayCommand(() => OpenExternalUrl("https://github.com/datastruct1"));
+            OpenRepoLinkCommand = new RelayCommand(() => OpenExternalUrl("https://github.com/datastruct1/Kunora"));
 
             AddMcpServerCommand = new RelayCommand(AddNewMcpServer);
             AddSiemensMcpPresetCommand = new RelayCommand(AddSiemensMcpPreset);
@@ -1296,6 +1298,8 @@ namespace Agent.View.ViewModels
         public ICommand CheckUpdateCommand { get; }
         public ICommand UpdateKAgentCommand { get; }
         public ICommand OpenReleasesPageCommand { get; }
+        public ICommand OpenAuthorLinkCommand { get; }
+        public ICommand OpenRepoLinkCommand { get; }
 
         public void TriggerSilentUpdateCheck()
         {
@@ -1381,7 +1385,7 @@ namespace Agent.View.ViewModels
                     ? $" ({result.PublishedAt.Value:yyyy-MM-dd HH:mm})"
                     : string.Empty;
                 LatestVersionText = result.LatestTag + dateSuffix;
-                UpdateReleaseNotes = result.ReleaseNotes;
+                UpdateReleaseNotes = CleanMarkdownForPlainDisplay(result.ReleaseNotes);
 
                 if (result.HasKAgentUpdate)
                 {
@@ -1438,6 +1442,13 @@ namespace Agent.View.ViewModels
             var url = !string.IsNullOrWhiteSpace(_lastUpdateCheck?.ReleaseUrl)
                 ? _lastUpdateCheck.ReleaseUrl
                 : AppUpdateService.KAgentReleasesPageUrl;
+            OpenExternalUrl(url);
+        }
+
+        private void OpenExternalUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return;
             try
             {
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -1446,6 +1457,19 @@ namespace Agent.View.ViewModels
             {
                 UpdateStatusMessage = "无法打开浏览器：" + ex.Message;
             }
+        }
+
+        private static string CleanMarkdownForPlainDisplay(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return string.Empty;
+
+            var text = raw.Replace("\r\n", "\n");
+            // 去除原始 Markdown 星号、井号标题与反引号，避免界面直接露出 *** / ** / ###
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"^\s*#{1,6}\s*", string.Empty, System.Text.RegularExpressions.RegexOptions.Multiline);
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"\*{1,3}([^*\n]+)\*{1,3}", "$1");
+            text = text.Replace("**", string.Empty).Replace("***", string.Empty).Replace("`", string.Empty);
+            return text.Trim();
         }
         #endregion
 
