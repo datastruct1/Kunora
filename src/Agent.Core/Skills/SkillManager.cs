@@ -252,9 +252,24 @@ namespace Agent.Core.Skills
 2. **SIMATIC SD（`.s7dcl`）符号规范与块调用边界**
    - 块内局部接口变量（`VAR_INPUT` / `VAR_OUTPUT` / `VAR_IN_OUT` / `VAR_TEMP` / `VAR`）**必须加 `#` 前缀**（例如 `Contact( #Start )`）。
    - 带双引号的 `""Symbol""` 代表全局符号或 DB 变量，切勿将局部接口变量写成双引号。
-   - **LAD 块调用避坑**：`tia_import_block_sd`（`.s7dcl`）适合纯位逻辑（`Contact / I_Contact / Coil`）与全局 DB 变量读写，**不要凭猜测手写 `Call(...)` / `Box(...)` 做 LAD 块调用**（导入器会静默返回 `Failure` 且无详细报错）。
-     - 若用户未强制要求 `Main (OB1)` 保持 LAD，**直接用 `tia_import_scl_source` 写 SCL 调用链**（SCL 可直接调用 LAD/SCL 的 FC 与 FB）。
-     - 若用户明确要求保留 LAD 梯形图形式的块调用，请改走 `tia_export_block` / `tia_import_block`（Openness XML，先导出参考块确认 `Call/CallInfo` 节点格式后再导入）。
+   - **LAD 块调用写法（`.s7dcl`）**：`.s7dcl` 中**没有 `Call(...)` 或 `Box(...)` 关键字**（乱写会导致导入器静默返回 `Failure` 且无报错信息），必须直接用带双引号的块名在 `RUNG wire#powerrail` 内调用：
+     - **LAD 调 FC**：
+       ```
+       NETWORK
+       RUNG wire#powerrail
+           ""FC_Name""( InParam := ""DB_Data"".In1, OutParam => ""DB_Data"".Out1 )
+       END_RUNG
+       END_NETWORK
+       ```
+     - **LAD 调 FB**（需先建背景 DB）：
+       ```
+       NETWORK
+       RUNG wire#powerrail
+           ""FB_Name_DB"".""FB_Name""( Start := ""DB_Data"".Start, RunOut => ""DB_Data"".Run )
+       END_RUNG
+       END_NETWORK
+       ```
+     - 若某些 TIA V20 子版本或复杂块调用在 `.s7dcl` 中仍导入失败：若用户未强制要求 `Main (OB1)` 保持 LAD，**直接改用 `tia_import_scl_source` 写 SCL 调用链**；若必须保持 LAD，则回退到 `tia_export_block` / `tia_import_block`（Openness XML）。
 
 3. **S7-1200 / S7-1500 编程铁律与实测避坑**
    - **SCL 调用 FC 与 FB 规范**：
