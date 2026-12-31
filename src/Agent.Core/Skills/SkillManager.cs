@@ -249,11 +249,17 @@ namespace Agent.Core.Skills
    - 读写 **LAD / FBD 梯形图**：优先用 `tia_export_block_sd` 与 `tia_import_block_sd`（使用 TIA V20 SIMATIC SD `.s7dcl` 文本格式）。
    - 仅当目标块不支持上述两种格式时，才回退到 `tia_export_block` / `tia_import_block`（Openness XML）。
 
-2. **SIMATIC SD（`.s7dcl`）符号规范**
+2. **SIMATIC SD（`.s7dcl`）符号规范与块调用边界**
    - 块内局部接口变量（`VAR_INPUT` / `VAR_OUTPUT` / `VAR_IN_OUT` / `VAR_TEMP` / `VAR`）**必须加 `#` 前缀**（例如 `Contact( #Start )`）。
    - 带双引号的 `""Symbol""` 代表全局符号或 DB 变量，切勿将局部接口变量写成双引号。
+   - **LAD 块调用避坑**：`tia_import_block_sd`（`.s7dcl`）适合纯位逻辑（`Contact / I_Contact / Coil`）与全局 DB 变量读写，**不要凭猜测手写 `Call(...)` / `Box(...)` 做 LAD 块调用**（导入器会静默返回 `Failure` 且无详细报错）。
+     - 若用户未强制要求 `Main (OB1)` 保持 LAD，**直接用 `tia_import_scl_source` 写 SCL 调用链**（SCL 可直接调用 LAD/SCL 的 FC 与 FB）。
+     - 若用户明确要求保留 LAD 梯形图形式的块调用，请改走 `tia_export_block` / `tia_import_block`（Openness XML，先导出参考块确认 `Call/CallInfo` 节点格式后再导入）。
 
 3. **S7-1200 / S7-1500 编程铁律与实测避坑**
+   - **SCL 调用 FC 与 FB 规范**：
+     - 调 FC：`""FC_Name""(InParam := ..., OutParam => ...);`（输入用 `:=`，输出用 `=>`）。
+     - 调 FB：**必须先创建对应的背景/实例 DB**（`DATA_BLOCK ""FB_Name_DB"" ... ""FB_Name"" ... END_DATA_BLOCK`），再按实例 DB 名称调用 `""FB_Name_DB""(...);`；新建的实例 DB 应一并归入对应的功能块分组。
    - **严禁在 `FC` 中用 `VAR_TEMP` 保存跨扫描周期状态**（如起保停自锁、边沿记忆、计数、定时状态）；`VAR_TEMP` 仅可用于单扫描周期内的纯函数中间计算。
    - 需要保持状态（自锁、步序、定时器 `TON/TOF`、边沿 `R_TRIG/F_TRIG`）时，优先使用 **`FB` + `VAR`（Static 静态变量）**；若用户明确要求使用 `FC` 且要读写外部状态位，应把状态参数定义为 **`VAR_IN_OUT`**。
    - **SCL 函数返回值赋值不要加双引号**：例如写 `FC_ScaleLevel := #Result;`（不要写 `""FC_ScaleLevel"" := #Result;`）。

@@ -183,6 +183,21 @@ namespace Agent.View.ViewModels
         }
     }
 
+    public sealed class BranchItemViewModel : OnProperty
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = "主线";
+        public int ForkTurnNumber { get; set; }
+        public int TurnCount { get; set; }
+        public bool IsActive { get; set; }
+        public bool CanDelete { get; set; }
+        public string Subtitle => ForkTurnNumber > 0 ? $"从 #{ForkTurnNumber} 分叉 · {TurnCount} 轮" : $"{TurnCount} 轮";
+        public string DisplayLabel => ForkTurnNumber > 0 ? $"{Name} (#{ForkTurnNumber})" : Name;
+        public string ToolTipText => ForkTurnNumber > 0
+            ? $"{Name}（从第 #{ForkTurnNumber} 轮分叉，共 {TurnCount} 轮）· 点击切换"
+            : $"{Name}（共 {TurnCount} 轮）· 点击切换";
+    }
+
     public sealed class PendingImageViewModel
     {
         public ImageAttachment Model { get; set; }
@@ -297,6 +312,7 @@ namespace Agent.View.ViewModels
 
             ChatMessages = new ObservableCollection<ChatItemViewModel>();
             HistoryNodes = new ObservableCollection<HistoryNodeViewModel>();
+            SessionBranches = new ObservableCollection<BranchItemViewModel>();
             SessionArtifacts = new ObservableCollection<ArtifactItemViewModel>();
             PendingImages = new ObservableCollection<PendingImageViewModel>();
             ContextBreakdownItems = new ObservableCollection<ContextBreakdownItemViewModel>();
@@ -348,6 +364,10 @@ namespace Agent.View.ViewModels
                 node => node != null && !IsSending);
             CancelRewindCommand = new RelayCommand(
                 () => CancelPendingRewind(), () => HasPendingRewind);
+            SwitchBranchCommand = new RelayCommand<BranchItemViewModel>(
+                SwitchBranch, b => b != null && !b.IsActive && !IsSending);
+            DeleteBranchCommand = new RelayCommand<BranchItemViewModel>(
+                DeleteBranch, b => b != null && b.CanDelete && !IsSending);
             RemovePendingImageCommand = new RelayCommand<PendingImageViewModel>(RemovePendingImage);
             ToggleContextPopupCommand = new RelayCommand(ToggleContextPopup);
             SelectContextPopupTabCommand = new RelayCommand<object>(SelectContextPopupTab);
@@ -397,7 +417,10 @@ namespace Agent.View.ViewModels
 
         public ObservableCollection<ChatItemViewModel> ChatMessages { get; }
         public ObservableCollection<HistoryNodeViewModel> HistoryNodes { get; }
+        public ObservableCollection<BranchItemViewModel> SessionBranches { get; }
         public ObservableCollection<ArtifactItemViewModel> SessionArtifacts { get; }
+
+        public bool HasMultipleBranches => SessionBranches.Count > 1;
         public ObservableCollection<PendingImageViewModel> PendingImages { get; }
         public ObservableCollection<ContextBreakdownItemViewModel> ContextBreakdownItems { get; }
 
@@ -694,7 +717,7 @@ namespace Agent.View.ViewModels
                 if (string.IsNullOrEmpty(state.PendingRewindItemId))
                     return string.Empty;
                 var turn = state.PendingRewindTurnNumber > 0 ? state.PendingRewindTurnNumber : 1;
-                return $"将从第 #{turn} 轮对话处重新开始（发送后生效，取消则完整保留现有历史）";
+                return $"将从第 #{turn} 轮创建新分支继续（发送后生效，原分支完整保留；取消则不动历史）";
             }
         }
 
@@ -953,6 +976,8 @@ namespace Agent.View.ViewModels
         public ICommand JumpToHistoryNodeCommand { get; }
         public ICommand RewindToHistoryNodeCommand { get; }
         public ICommand CancelRewindCommand { get; }
+        public ICommand SwitchBranchCommand { get; }
+        public ICommand DeleteBranchCommand { get; }
         public ICommand RemovePendingImageCommand { get; }
         public ICommand ToggleContextPopupCommand { get; }
         public ICommand SelectContextPopupTabCommand { get; }
@@ -2235,8 +2260,127 @@ namespace Agent.View.ViewModels
 
             OnPropertyChanged(nameof(HasHistoryNodes));
             OnPropertyChanged(nameof(HistoryNodesText));
+            RefreshSessionBranches();
             RefreshSessionArtifacts();
             CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void RefreshSessionBranches()
+        {
+            SessionBranches.Clear();
+            if (_currentSession != null)
+            {
+                lock (_currentSession.SyncRoot)
+                {
+                    if (_currentSession.Branches != null && _currentSession.Branches.Count > 1)
+                    {
+                        var activeId = _currentSession.ActiveBranchId ?? string.Empty;
+                        foreach (var b in _currentSession.Branches)
+                        {
+                            if (b == null)
+                                continue;
+
+                            var isActive = string.Equals(b.Id, activeId, StringComparison.Ordinal);
+                            var msgs = isActive ? _currentSession.Messages : b.Messages;
+                            var turns = msgs != null
+                                ? msgs.Count(m => m != null && m.Role == AgentRole.User)
+                                : 0;
+
+                            SessionBranches.Add(new BranchItemViewModel
+                            {
+                                Id = b.Id,
+                                Name = string.IsNullOrWhiteSpace(b.Name) ? "分支" : b.Name,
+                                ForkTurnNumber = b.ForkTurnNumber,
+                                TurnCount = turns,
+                                IsActive = isActive,
+                                CanDelete = _currentSession.Branches.Count > 1 && !isActive
+                            });
+                        }
+                    }
+                }
+            }
+
+            OnPropertyChanged(nameof(HasMultipleBranches));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void SwitchBranch(BranchItemViewModel branch)
+        {
+            if (branch == null || _currentSession == null || IsSending)
+                return;
+
+            if (!_sessionStates.TryGetValue(_currentSession.Id, out var state) || state.IsRunning)
+                return;
+
+            if (!string.IsNullOrEmpty(state.PendingRewindItemId))
+            {
+                CancelPendingRewind(_currentSession.Id);
+            }
+
+            bool switched;
+            lock (_currentSession.SyncRoot)
+            {
+                switched = _currentSession.SwitchToBranch(branch.Id);
+            }
+            if (!switched)
+                return;
+
+            state.IsItemsLoaded = false;
+            EnsureItemsLoaded(state);
+            state.LastCheckpoint = null;
+            state.RetryableUserItemId = string.Empty;
+
+            _sessionStore.Save(_currentSession);
+            SelectedSession?.RefreshMetadata();
+
+            ChatMessages.Clear();
+            foreach (var vm in state.DisplayItems)
+            {
+                ChatMessages.Add(vm);
+            }
+            SessionRendered?.Invoke(_currentSession.Id, ChatMessages);
+            RetryableItemChanged?.Invoke(_currentSession.Id, string.Empty);
+            RefreshPlanFromSession(_currentSession);
+            RefreshHistoryNodes();
+            RefreshContextUsage();
+            NotifyUndoStateChanged();
+        }
+
+        private void DeleteBranch(BranchItemViewModel branch)
+        {
+            if (branch == null || _currentSession == null || IsSending)
+                return;
+
+            if (!_sessionStates.TryGetValue(_currentSession.Id, out var state) || state.IsRunning)
+                return;
+
+            bool deleted;
+            bool wasActive;
+            lock (_currentSession.SyncRoot)
+            {
+                wasActive = string.Equals(_currentSession.ActiveBranchId, branch.Id, StringComparison.Ordinal);
+                deleted = _currentSession.DeleteBranch(branch.Id);
+            }
+            if (!deleted)
+                return;
+
+            _sessionStore.Save(_currentSession);
+
+            if (wasActive)
+            {
+                state.IsItemsLoaded = false;
+                EnsureItemsLoaded(state);
+                ChatMessages.Clear();
+                foreach (var vm in state.DisplayItems)
+                {
+                    ChatMessages.Add(vm);
+                }
+                SessionRendered?.Invoke(_currentSession.Id, ChatMessages);
+                RefreshPlanFromSession(_currentSession);
+                RefreshContextUsage();
+            }
+
+            RefreshHistoryNodes();
         }
 
         private void OpenInspectorTab(object parameter)
@@ -2523,6 +2667,7 @@ namespace Agent.View.ViewModels
                 return;
 
             var itemId = state.PendingRewindItemId;
+            var forkTurn = state.PendingRewindTurnNumber > 0 ? state.PendingRewindTurnNumber : 1;
             state.PendingRewindItemId = string.Empty;
             state.PendingRewindTurnNumber = 0;
             state.DraftBeforeRewind = string.Empty;
@@ -2576,16 +2721,8 @@ namespace Agent.View.ViewModels
                 }
                 if (msgIdx >= 0)
                 {
-                    state.Session.Messages.RemoveRange(msgIdx, state.Session.Messages.Count - msgIdx);
-                    if (state.Session.SummarizedMessageCount > msgIdx)
-                    {
-                        state.Session.Summary = string.Empty;
-                        state.Session.SummarizedMessageCount = 0;
-                    }
-                    state.Session.LastPromptTokens = 0;
-                    state.Session.LastCompletionTokens = 0;
-                    state.Session.CurrentPlan?.Clear();
-                    state.Session.UpdatedAt = DateTime.Now;
+                    // 无损分叉：保留原分支完整时间线与上下文状态，在新分支上以 msgIdx 之前的前缀继续
+                    state.Session.ForkBranchAt(msgIdx, forkTurn);
                 }
             }
 

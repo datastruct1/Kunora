@@ -19,6 +19,39 @@ namespace Agent.Core.Models
     }
 
     /// <summary>
+    /// 会话内的独立时间线分支（回溯重发时无损保留原分支，支持随时切换对比）。
+    /// </summary>
+    public sealed class ChatBranch
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N");
+        public string Name { get; set; } = "主线";
+        public string ParentBranchId { get; set; } = string.Empty;
+        /// <summary>从父分支分叉时的用户轮次号（0 表示根主线）。</summary>
+        public int ForkTurnNumber { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public DateTime UpdatedAt { get; set; } = DateTime.Now;
+
+        public List<AgentMessage> Messages { get; set; } = new List<AgentMessage>();
+        public string Summary { get; set; } = string.Empty;
+        public int SummarizedMessageCount { get; set; }
+        public int CompactionCount { get; set; }
+        public string CheckpointId { get; set; } = string.Empty;
+        public bool HasPrunedSinceCheckpoint { get; set; }
+        public Dictionary<string, PrunedToolRecord> PrunedTools { get; set; } =
+            new Dictionary<string, PrunedToolRecord>(StringComparer.Ordinal);
+        public int LastPromptTokens { get; set; }
+        public int LastCompletionTokens { get; set; }
+        public int LastCacheReadTokens { get; set; }
+        public int LastCacheWriteTokens { get; set; }
+        public int LastReasoningTokens { get; set; }
+        public string LastMeasuredModelId { get; set; } = string.Empty;
+        public string LastMeasuredCheckpointId { get; set; } = string.Empty;
+        public int LastMeasuredMessageCount { get; set; }
+        public bool IsUsageStaleAfterMaintenance { get; set; }
+        public List<PlanStep> CurrentPlan { get; set; } = new List<PlanStep>();
+    }
+
+    /// <summary>
     /// 完整会话：包含系统提示词与多轮消息历史。
     /// </summary>
     public class ChatSession
@@ -77,6 +110,10 @@ namespace Agent.Core.Models
         /// <summary>当前会话的任务执行计划步骤列表。</summary>
         public List<PlanStep> CurrentPlan { get; set; } = new List<PlanStep>();
         public List<AgentMessage> Messages { get; set; } = new List<AgentMessage>();
+        /// <summary>当前激活分支 ID（为空表示尚未分叉的线性主线）。</summary>
+        public string ActiveBranchId { get; set; } = string.Empty;
+        /// <summary>会话内的全部分支快照列表（仅在发生回溯分叉后按需启用）。</summary>
+        public List<ChatBranch> Branches { get; set; } = new List<ChatBranch>();
 
         [JsonIgnore]
         public object SyncRoot { get; } = new object();
@@ -84,6 +121,230 @@ namespace Agent.Core.Models
         [JsonIgnore]
         public HashSet<string> ApprovedToolsInSession { get; } =
             new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 将当前激活时间线及其上下文维护状态写回对应的分支快照（需在 SyncRoot 锁内调用）。
+        /// </summary>
+        public void SyncActiveBranchSnapshot()
+        {
+            if (Branches == null || Branches.Count == 0)
+                return;
+
+            var active = FindBranch(ActiveBranchId) ?? Branches[0];
+            if (active == null)
+                return;
+
+            ActiveBranchId = active.Id;
+            CopyActiveStateToBranch(active);
+        }
+
+        /// <summary>
+        /// 在指定消息下标处无损分叉：先完整保留当前分支，再创建仅含前缀消息的新分支并切换过去（需在 SyncRoot 锁内调用）。
+        /// </summary>
+        public ChatBranch ForkBranchAt(int messageIndex, int forkTurnNumber)
+        {
+            if (Branches == null)
+                Branches = new List<ChatBranch>();
+
+            if (Branches.Count == 0)
+            {
+                var mainBranch = new ChatBranch
+                {
+                    Id = "main",
+                    Name = "主线",
+                    ParentBranchId = string.Empty,
+                    ForkTurnNumber = 0,
+                    CreatedAt = CreatedAt,
+                    UpdatedAt = DateTime.Now
+                };
+                CopyActiveStateToBranch(mainBranch);
+                Branches.Add(mainBranch);
+                ActiveBranchId = mainBranch.Id;
+            }
+            else
+            {
+                SyncActiveBranchSnapshot();
+            }
+
+            var safeIdx = Math.Max(0, Math.Min(messageIndex, Messages != null ? Messages.Count : 0));
+            var prefixMessages = new List<AgentMessage>();
+            if (Messages != null)
+            {
+                for (int i = 0; i < safeIdx; i++)
+                {
+                    prefixMessages.Add(Messages[i]);
+                }
+            }
+
+            var keepSummary = SummarizedMessageCount > 0 && SummarizedMessageCount <= safeIdx;
+            var filteredPruned = new Dictionary<string, PrunedToolRecord>(StringComparer.Ordinal);
+            if (PrunedTools != null)
+            {
+                foreach (var kv in PrunedTools)
+                {
+                    if (kv.Value != null && kv.Value.MessageIndex < safeIdx)
+                    {
+                        filteredPruned[kv.Key] = kv.Value;
+                    }
+                }
+            }
+
+            var nextIndex = Branches.Count;
+            var newBranch = new ChatBranch
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = $"分支 {nextIndex}",
+                ParentBranchId = ActiveBranchId ?? string.Empty,
+                ForkTurnNumber = Math.Max(1, forkTurnNumber),
+                CreatedAt = DateTime.Now,
+                UpdatedAt = DateTime.Now,
+                Messages = prefixMessages,
+                Summary = keepSummary ? (Summary ?? string.Empty) : string.Empty,
+                SummarizedMessageCount = keepSummary ? SummarizedMessageCount : 0,
+                CompactionCount = keepSummary ? CompactionCount : 0,
+                CheckpointId = keepSummary ? (CheckpointId ?? string.Empty) : string.Empty,
+                HasPrunedSinceCheckpoint = keepSummary && HasPrunedSinceCheckpoint && filteredPruned.Count > 0,
+                PrunedTools = filteredPruned,
+                LastPromptTokens = 0,
+                LastCompletionTokens = 0,
+                LastCacheReadTokens = 0,
+                LastCacheWriteTokens = 0,
+                LastReasoningTokens = 0,
+                LastMeasuredModelId = string.Empty,
+                LastMeasuredCheckpointId = string.Empty,
+                LastMeasuredMessageCount = 0,
+                IsUsageStaleAfterMaintenance = false,
+                CurrentPlan = new List<PlanStep>()
+            };
+
+            Branches.Add(newBranch);
+            ActiveBranchId = newBranch.Id;
+            LoadBranchIntoActive(newBranch);
+            UpdatedAt = DateTime.Now;
+            return newBranch;
+        }
+
+        /// <summary>
+        /// 切换到指定分支（需在 SyncRoot 锁内调用）。
+        /// </summary>
+        public bool SwitchToBranch(string branchId)
+        {
+            if (string.IsNullOrWhiteSpace(branchId) || Branches == null || Branches.Count == 0)
+                return false;
+
+            var target = FindBranch(branchId);
+            if (target == null)
+                return false;
+
+            if (string.Equals(ActiveBranchId, target.Id, StringComparison.Ordinal))
+                return false;
+
+            SyncActiveBranchSnapshot();
+            ActiveBranchId = target.Id;
+            LoadBranchIntoActive(target);
+            UpdatedAt = DateTime.Now;
+            return true;
+        }
+
+        /// <summary>
+        /// 删除指定分支（至少保留 1 条分支；若删除当前激活分支则自动切回剩余分支，需在 SyncRoot 锁内调用）。
+        /// </summary>
+        public bool DeleteBranch(string branchId)
+        {
+            if (string.IsNullOrWhiteSpace(branchId) || Branches == null || Branches.Count <= 1)
+                return false;
+
+            var idx = -1;
+            for (int i = 0; i < Branches.Count; i++)
+            {
+                if (Branches[i] != null && string.Equals(Branches[i].Id, branchId, StringComparison.Ordinal))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx < 0)
+                return false;
+
+            var deletingActive = string.Equals(ActiveBranchId, branchId, StringComparison.Ordinal);
+            if (!deletingActive)
+            {
+                SyncActiveBranchSnapshot();
+            }
+
+            Branches.RemoveAt(idx);
+
+            if (deletingActive)
+            {
+                var fallback = FindBranch("main") ?? Branches[0];
+                ActiveBranchId = fallback.Id;
+                LoadBranchIntoActive(fallback);
+            }
+
+            UpdatedAt = DateTime.Now;
+            return true;
+        }
+
+        private ChatBranch FindBranch(string branchId)
+        {
+            if (string.IsNullOrWhiteSpace(branchId) || Branches == null)
+                return null;
+
+            for (int i = 0; i < Branches.Count; i++)
+            {
+                var b = Branches[i];
+                if (b != null && string.Equals(b.Id, branchId, StringComparison.Ordinal))
+                    return b;
+            }
+            return null;
+        }
+
+        private void CopyActiveStateToBranch(ChatBranch branch)
+        {
+            branch.Messages = Messages != null ? new List<AgentMessage>(Messages) : new List<AgentMessage>();
+            branch.Summary = Summary ?? string.Empty;
+            branch.SummarizedMessageCount = SummarizedMessageCount;
+            branch.CompactionCount = CompactionCount;
+            branch.CheckpointId = CheckpointId ?? string.Empty;
+            branch.HasPrunedSinceCheckpoint = HasPrunedSinceCheckpoint;
+            branch.PrunedTools = PrunedTools != null
+                ? new Dictionary<string, PrunedToolRecord>(PrunedTools, StringComparer.Ordinal)
+                : new Dictionary<string, PrunedToolRecord>(StringComparer.Ordinal);
+            branch.LastPromptTokens = LastPromptTokens;
+            branch.LastCompletionTokens = LastCompletionTokens;
+            branch.LastCacheReadTokens = LastCacheReadTokens;
+            branch.LastCacheWriteTokens = LastCacheWriteTokens;
+            branch.LastReasoningTokens = LastReasoningTokens;
+            branch.LastMeasuredModelId = LastMeasuredModelId ?? string.Empty;
+            branch.LastMeasuredCheckpointId = LastMeasuredCheckpointId ?? string.Empty;
+            branch.LastMeasuredMessageCount = LastMeasuredMessageCount;
+            branch.IsUsageStaleAfterMaintenance = IsUsageStaleAfterMaintenance;
+            branch.CurrentPlan = CurrentPlan != null ? new List<PlanStep>(CurrentPlan) : new List<PlanStep>();
+            branch.UpdatedAt = DateTime.Now;
+        }
+
+        private void LoadBranchIntoActive(ChatBranch branch)
+        {
+            Messages = branch.Messages != null ? new List<AgentMessage>(branch.Messages) : new List<AgentMessage>();
+            Summary = branch.Summary ?? string.Empty;
+            SummarizedMessageCount = branch.SummarizedMessageCount;
+            CompactionCount = branch.CompactionCount;
+            CheckpointId = branch.CheckpointId ?? string.Empty;
+            HasPrunedSinceCheckpoint = branch.HasPrunedSinceCheckpoint;
+            PrunedTools = branch.PrunedTools != null
+                ? new Dictionary<string, PrunedToolRecord>(branch.PrunedTools, StringComparer.Ordinal)
+                : new Dictionary<string, PrunedToolRecord>(StringComparer.Ordinal);
+            LastPromptTokens = branch.LastPromptTokens;
+            LastCompletionTokens = branch.LastCompletionTokens;
+            LastCacheReadTokens = branch.LastCacheReadTokens;
+            LastCacheWriteTokens = branch.LastCacheWriteTokens;
+            LastReasoningTokens = branch.LastReasoningTokens;
+            LastMeasuredModelId = branch.LastMeasuredModelId ?? string.Empty;
+            LastMeasuredCheckpointId = branch.LastMeasuredCheckpointId ?? string.Empty;
+            LastMeasuredMessageCount = branch.LastMeasuredMessageCount;
+            IsUsageStaleAfterMaintenance = branch.IsUsageStaleAfterMaintenance;
+            CurrentPlan = branch.CurrentPlan != null ? new List<PlanStep>(branch.CurrentPlan) : new List<PlanStep>();
+        }
 
 
 

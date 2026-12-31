@@ -34,6 +34,7 @@ namespace Agent.Core.Storage
             string sessionId;
             lock (session.SyncRoot)
             {
+                session.SyncActiveBranchSnapshot();
                 session.UpdatedAt = DateTime.Now;
                 sessionId = session.Id;
                 json = JsonConvert.SerializeObject(session, Formatting.Indented);
