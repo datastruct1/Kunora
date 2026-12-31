@@ -22,6 +22,8 @@ namespace Agent.View.Views
         private int _transitionGeneration;
         private int _sidebarAnimGeneration;
         private int _historySidebarAnimGeneration;
+        private double _lastLeftSidebarWidth = 224.0;
+        private double _lastHistorySidebarWidth = 320.0;
 
         public MainView()
         {
@@ -36,11 +38,8 @@ namespace Agent.View.Views
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             AttachViewModel(DataContext as MainViewModel);
-            if (_attachedVm != null)
-            {
-                // 全屏/最大化默认展开右侧详情面板，小窗模式默认折叠
-                _attachedVm.IsHistorySidebarOpen = WindowState == WindowState.Maximized;
-            }
+            var bridge = App.Services?.GetService(typeof(Services.WorkbenchBridgeService)) as Services.WorkbenchBridgeService;
+            bridge?.Attach(Dispatcher, _attachedVm, IntegratedTerminalHost, IntegratedBrowserHost);
             ApplySidebarState(_attachedVm == null || _attachedVm.IsSidebarOpen, immediate: true);
             ApplyHistorySidebarState(_attachedVm != null && _attachedVm.IsHistorySidebarOpen, immediate: true);
             ApplyResponsiveLayout(ActualWidth);
@@ -84,17 +83,7 @@ namespace Agent.View.Views
 
         private void OnWindowStateChanged(object sender, EventArgs e)
         {
-            if (_attachedVm == null)
-                return;
-
-            if (WindowState == WindowState.Maximized)
-            {
-                _attachedVm.IsHistorySidebarOpen = true;
-            }
-            else if (WindowState == WindowState.Normal)
-            {
-                _attachedVm.IsHistorySidebarOpen = false;
-            }
+            // 保持用户主动选择的右侧边栏与终端抽屉状态，不再随窗口最大化强行挤占对话空间
         }
 
         private void OnMainViewSizeChanged(object sender, SizeChangedEventArgs e)
@@ -124,9 +113,20 @@ namespace Agent.View.Views
             SidebarTranslate.BeginAnimation(TranslateTransform.XProperty, null);
             SessionSidebar.BeginAnimation(OpacityProperty, null);
 
+            if (!open && SidebarColumn.ActualWidth >= 180)
+            {
+                _lastLeftSidebarWidth = SidebarColumn.ActualWidth;
+            }
+
             // 单次切换列宽，避免逐帧触发布局重排；消息区已开启虚拟化，切换仅重排可见气泡
-            SidebarColumn.Width = new GridLength(open ? 232 : 0);
+            SidebarColumn.MinWidth = open ? 180 : 0;
+            SidebarColumn.MaxWidth = open ? 380 : double.PositiveInfinity;
+            SidebarColumn.Width = new GridLength(open ? _lastLeftSidebarWidth : 0);
             SessionSidebar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            if (LeftSidebarSplitter != null)
+            {
+                LeftSidebarSplitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            }
 
             if (!open || immediate)
             {
@@ -150,8 +150,27 @@ namespace Agent.View.Views
             HistorySidebarTranslate.BeginAnimation(TranslateTransform.XProperty, null);
             HistorySidebar.BeginAnimation(OpacityProperty, null);
 
-            HistorySidebarColumn.Width = new GridLength(open ? 296 : 0);
+            if (!open && HistorySidebarColumn.ActualWidth >= 220)
+            {
+                _lastHistorySidebarWidth = HistorySidebarColumn.ActualWidth;
+            }
+
+            var targetWidth = _lastHistorySidebarWidth;
+            if (open && _attachedVm != null &&
+                (_attachedVm.SelectedInspectorTabIndex == 3 || _attachedVm.SelectedInspectorTabIndex == 4) &&
+                targetWidth < 420)
+            {
+                targetWidth = 460;
+            }
+
+            HistorySidebarColumn.MinWidth = open ? 260 : 0;
+            HistorySidebarColumn.MaxWidth = open ? 820 : double.PositiveInfinity;
+            HistorySidebarColumn.Width = new GridLength(open ? targetWidth : 0);
             HistorySidebar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            if (HistorySidebarSplitter != null)
+            {
+                HistorySidebarSplitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            }
 
             if (!open || immediate)
             {
@@ -188,6 +207,7 @@ namespace Agent.View.Views
             {
                 _attachedVm.PropertyChanged -= OnViewModelPropertyChanged;
                 _attachedVm.FocusComposerRequested -= OnFocusComposerRequested;
+                _attachedVm.TerminalPanelClosed -= OnTerminalPanelClosed;
             }
 
             _attachedVm = vm;
@@ -196,7 +216,16 @@ namespace Agent.View.Views
             {
                 _attachedVm.PropertyChanged += OnViewModelPropertyChanged;
                 _attachedVm.FocusComposerRequested += OnFocusComposerRequested;
+                _attachedVm.TerminalPanelClosed += OnTerminalPanelClosed;
             }
+        }
+
+        private void OnTerminalPanelClosed()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                IntegratedTerminalHost?.ShutdownSession();
+            }));
         }
 
         private void OnFocusComposerRequested()
@@ -227,10 +256,26 @@ namespace Agent.View.Views
                 return;
             }
 
+            if (e.PropertyName == nameof(MainViewModel.SelectedInspectorTabIndex))
+            {
+                if (_attachedVm.IsHistorySidebarOpen &&
+                    (_attachedVm.SelectedInspectorTabIndex == 3 || _attachedVm.SelectedInspectorTabIndex == 4) &&
+                    HistorySidebarColumn.ActualWidth < 420)
+                {
+                    HistorySidebarColumn.Width = new GridLength(460);
+                }
+                return;
+            }
+
             if (e.PropertyName == nameof(MainViewModel.IsSettingsOpen))
             {
                 AnimatePageTransition(_attachedVm.IsSettingsOpen);
             }
+        }
+
+        private void InspectorAddToolButton_Click(object sender, RoutedEventArgs e)
+        {
+            InspectorMenuButton_Click(sender, e);
         }
 
         private void InspectorMenuButton_Click(object sender, RoutedEventArgs e)
@@ -360,9 +405,12 @@ namespace Agent.View.Views
                 var ox = relativeX / PageHostGrid.ActualWidth;
                 if (ox < 0.06) ox = 0.06;
                 if (ox > 0.94) ox = 0.94;
+                var oy = relativeY / PageHostGrid.ActualHeight;
+                if (oy < 0.0) oy = 0.0;
+                if (oy > 1.0) oy = 1.0;
 
-                _settingsAnchorOrigin = new Point(ox, 0.0);
-                _settingsAnchorOffsetY = Math.Max(-48.0, Math.Min(0.0, relativeY));
+                _settingsAnchorOrigin = new Point(ox, oy);
+                _settingsAnchorOffsetY = oy > 0.5 ? 18.0 : -18.0;
             }
             catch (InvalidOperationException)
             {

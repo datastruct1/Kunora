@@ -43,6 +43,7 @@ namespace Agent.View
             services.AddSingleton<AiSettingStore>();
             services.AddSingleton<AppUpdateService>();
             services.AddSingleton<SkillManager>();
+            services.AddSingleton<WorkbenchBridgeService>();
 
             services.AddSingleton(sp =>
             {
@@ -56,6 +57,13 @@ namespace Agent.View
                 registry.Register(new DeleteFileTool(), "内置", isMcp: false);
                 registry.Register(new RunCommandTool(), "内置", isMcp: false);
                 registry.Register(new UpdatePlanTool(), "内置", isMcp: false);
+
+                var workbenchBridge = sp.GetRequiredService<WorkbenchBridgeService>();
+                registry.Register(new TerminalRunTool(workbenchBridge), "内置", isMcp: false);
+                registry.Register(new TerminalReadTool(workbenchBridge), "内置", isMcp: false);
+                registry.Register(new BrowserNavigateTool(workbenchBridge), "内置", isMcp: false);
+                registry.Register(new BrowserReadTool(workbenchBridge), "内置", isMcp: false);
+                registry.Register(new BrowserEvalTool(workbenchBridge), "内置", isMcp: false);
 
                 var settingStore = sp.GetRequiredService<AiSettingStore>();
                 var saved = settingStore.Load();

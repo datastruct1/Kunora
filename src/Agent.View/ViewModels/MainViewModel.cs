@@ -63,9 +63,11 @@ namespace Agent.View.ViewModels
             get
             {
                 var dt = Model.UpdatedAt;
-                return dt.Date == DateTime.Today
-                    ? dt.ToString("HH:mm")
-                    : dt.ToString("MM-dd HH:mm");
+                if (dt.Date == DateTime.Today)
+                    return "今天 " + dt.ToString("HH:mm");
+                if (dt.Date == DateTime.Today.AddDays(-1))
+                    return "昨天 " + dt.ToString("HH:mm");
+                return dt.ToString("MM-dd HH:mm");
             }
         }
 
@@ -198,6 +200,15 @@ namespace Agent.View.ViewModels
             : $"{Name}（共 {TurnCount} 轮）· 点击切换";
     }
 
+    public sealed class WorkspaceFileItemViewModel
+    {
+        public string Name { get; set; } = string.Empty;
+        public string FullPath { get; set; } = string.Empty;
+        public bool IsDirectory { get; set; }
+        public string SizeText { get; set; } = string.Empty;
+        public string KindGlyph => IsDirectory ? "📁" : "📄";
+    }
+
     public sealed class PendingImageViewModel
     {
         public ImageAttachment Model { get; set; }
@@ -314,6 +325,7 @@ namespace Agent.View.ViewModels
             HistoryNodes = new ObservableCollection<HistoryNodeViewModel>();
             SessionBranches = new ObservableCollection<BranchItemViewModel>();
             SessionArtifacts = new ObservableCollection<ArtifactItemViewModel>();
+            WorkspaceFiles = new ObservableCollection<WorkspaceFileItemViewModel>();
             PendingImages = new ObservableCollection<PendingImageViewModel>();
             ContextBreakdownItems = new ObservableCollection<ContextBreakdownItemViewModel>();
             ApplyActiveModelContextLimit(_settingStore.Load());
@@ -352,6 +364,13 @@ namespace Agent.View.ViewModels
             ToggleHistorySidebarCommand = new RelayCommand(
                 () => IsHistorySidebarOpen = !IsHistorySidebarOpen);
             OpenInspectorTabCommand = new RelayCommand<object>(OpenInspectorTab);
+            CloseInspectorToolTabCommand = new RelayCommand<object>(CloseInspectorToolTab);
+            ToggleTerminalPanelCommand = new RelayCommand(ToggleTerminalPanel);
+            ToggleOverviewPopupCommand = new RelayCommand(ToggleOverviewPopup);
+            OpenWorkspaceFileItemCommand = new RelayCommand<WorkspaceFileItemViewModel>(OpenWorkspaceFileItem);
+            NavigateWorkspaceUpCommand = new RelayCommand(NavigateWorkspaceUp, CanNavigateWorkspaceUp);
+            RefreshWorkspaceFilesCommand = new RelayCommand(() => RefreshWorkspaceFiles(_currentBrowseDirectory));
+            InsertFilePathToInputCommand = new RelayCommand<WorkspaceFileItemViewModel>(InsertFilePathToInput);
             OpenArtifactFileCommand = new RelayCommand<ArtifactItemViewModel>(OpenArtifactFile);
             OpenArtifactFolderCommand = new RelayCommand<ArtifactItemViewModel>(OpenArtifactFolder);
             JumpToHistoryNodeCommand = new RelayCommand<HistoryNodeViewModel>(JumpToHistoryNode);
@@ -383,6 +402,7 @@ namespace Agent.View.ViewModels
         public event Action<string, string> ScrollToItemRequested;
         public event Action<string, string> PendingRewindChanged;
         public event Action<string, string> RetryableItemChanged;
+        public event Action TerminalPanelClosed;
         public event Action FocusComposerRequested;
 
         public string CurrentSessionId => _currentSession?.Id ?? string.Empty;
@@ -419,8 +439,35 @@ namespace Agent.View.ViewModels
         public ObservableCollection<HistoryNodeViewModel> HistoryNodes { get; }
         public ObservableCollection<BranchItemViewModel> SessionBranches { get; }
         public ObservableCollection<ArtifactItemViewModel> SessionArtifacts { get; }
+        public ObservableCollection<WorkspaceFileItemViewModel> WorkspaceFiles { get; }
 
         public bool HasMultipleBranches => SessionBranches.Count > 1;
+        public bool HasWorkspaceFiles => WorkspaceFiles.Count > 0;
+
+        private string _currentBrowseDirectory = string.Empty;
+        public string CurrentBrowseDirectory
+        {
+            get => _currentBrowseDirectory;
+            private set
+            {
+                if (SetProperty(ref _currentBrowseDirectory, value, nameof(CurrentBrowseDirectory)))
+                {
+                    OnPropertyChanged(nameof(CurrentBrowseDirectoryDisplay));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        public string CurrentBrowseDirectoryDisplay
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(_currentBrowseDirectory))
+                    return "尚未绑定工作区";
+                var name = Path.GetFileName(_currentBrowseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                return string.IsNullOrWhiteSpace(name) ? _currentBrowseDirectory : name;
+            }
+        }
         public ObservableCollection<PendingImageViewModel> PendingImages { get; }
         public ObservableCollection<ContextBreakdownItemViewModel> ContextBreakdownItems { get; }
 
@@ -661,13 +708,19 @@ namespace Agent.View.ViewModels
         public bool IsHistorySidebarOpen
         {
             get => _isHistorySidebarOpen;
-            set => SetProperty(ref _isHistorySidebarOpen, value, nameof(IsHistorySidebarOpen));
+            set
+            {
+                if (SetProperty(ref _isHistorySidebarOpen, value, nameof(IsHistorySidebarOpen)))
+                {
+                    OnPropertyChanged(nameof(IsOverviewTabActive));
+                }
+            }
         }
 
         /// <summary>
-        /// 右侧详情面板当前页签：0=任务进度，1=产物，2=对话历史，3=终端，4=浏览器。
+        /// 右侧详情面板当前页签：0=任务进度，1=产物，2=对话历史，3=终端，4=浏览器，5=文件，6=概览。
         /// </summary>
-        private int _selectedInspectorTabIndex;
+        private int _selectedInspectorTabIndex = 6;
         public int SelectedInspectorTabIndex
         {
             get => _selectedInspectorTabIndex;
@@ -676,8 +729,51 @@ namespace Agent.View.ViewModels
                 if (SetProperty(ref _selectedInspectorTabIndex, value, nameof(SelectedInspectorTabIndex)))
                 {
                     OnPropertyChanged(nameof(InspectorTitleText));
+                    OnPropertyChanged(nameof(IsOverviewTabActive));
                 }
             }
+        }
+
+        public bool IsOverviewTabActive => IsHistorySidebarOpen && _selectedInspectorTabIndex == 6;
+
+        private bool _isOverviewPopupOpen;
+        /// <summary>顶部概览弹出卡开关。</summary>
+        public bool IsOverviewPopupOpen
+        {
+            get => _isOverviewPopupOpen;
+            set => SetProperty(ref _isOverviewPopupOpen, value, nameof(IsOverviewPopupOpen));
+        }
+
+        private bool _isHistoryTabOpen;
+        /// <summary>对话历史页签是否已按需开启。</summary>
+        public bool IsHistoryTabOpen
+        {
+            get => _isHistoryTabOpen;
+            private set => SetProperty(ref _isHistoryTabOpen, value, nameof(IsHistoryTabOpen));
+        }
+
+        private bool _isFilesPanelOpen;
+        /// <summary>工作区文件面板是否已按需开启。</summary>
+        public bool IsFilesPanelOpen
+        {
+            get => _isFilesPanelOpen;
+            private set => SetProperty(ref _isFilesPanelOpen, value, nameof(IsFilesPanelOpen));
+        }
+
+        private bool _isTerminalPanelOpen;
+        /// <summary>集成终端是否已按需开启（默认关闭，不占用右侧边栏页签）。</summary>
+        public bool IsTerminalPanelOpen
+        {
+            get => _isTerminalPanelOpen;
+            private set => SetProperty(ref _isTerminalPanelOpen, value, nameof(IsTerminalPanelOpen));
+        }
+
+        private bool _isBrowserPanelOpen;
+        /// <summary>内置浏览器是否已按需开启（默认关闭，不占用右侧边栏页签）。</summary>
+        public bool IsBrowserPanelOpen
+        {
+            get => _isBrowserPanelOpen;
+            private set => SetProperty(ref _isBrowserPanelOpen, value, nameof(IsBrowserPanelOpen));
         }
 
         public string InspectorTitleText
@@ -691,7 +787,9 @@ namespace Agent.View.ViewModels
                     case 2: return "对话历史";
                     case 3: return "终端";
                     case 4: return "浏览器";
-                    default: return "详情面板";
+                    case 5: return "文件";
+                    case 6: return "概览";
+                    default: return "侧边栏";
                 }
             }
         }
@@ -971,6 +1069,13 @@ namespace Agent.View.ViewModels
         public ICommand ToggleApprovalModeCommand { get; }
         public ICommand ToggleHistorySidebarCommand { get; }
         public ICommand OpenInspectorTabCommand { get; }
+        public ICommand CloseInspectorToolTabCommand { get; }
+        public ICommand ToggleTerminalPanelCommand { get; }
+        public ICommand ToggleOverviewPopupCommand { get; }
+        public ICommand OpenWorkspaceFileItemCommand { get; }
+        public ICommand NavigateWorkspaceUpCommand { get; }
+        public ICommand RefreshWorkspaceFilesCommand { get; }
+        public ICommand InsertFilePathToInputCommand { get; }
         public ICommand OpenArtifactFileCommand { get; }
         public ICommand OpenArtifactFolderCommand { get; }
         public ICommand JumpToHistoryNodeCommand { get; }
@@ -2383,19 +2488,214 @@ namespace Agent.View.ViewModels
             RefreshHistoryNodes();
         }
 
+        private void ToggleOverviewPopup()
+        {
+            if (!IsOverviewPopupOpen)
+            {
+                RefreshSessionArtifacts();
+            }
+            IsOverviewPopupOpen = !IsOverviewPopupOpen;
+        }
+
         private void OpenInspectorTab(object parameter)
         {
-            var idx = 0;
+            var idx = 6;
             if (parameter is int i)
                 idx = i;
             else if (parameter != null && int.TryParse(parameter.ToString(), out var parsed))
                 idx = parsed;
 
-            if (idx < 0 || idx > 4)
-                idx = 0;
+            if (idx < 0 || idx > 6)
+                idx = 6;
+
+            // 概览卡片常驻显示，不随点击工具项自动关闭（仅由顶部概览按钮手动开关）
+            if (idx == 2)
+            {
+                IsHistoryTabOpen = true;
+            }
+            else if (idx == 3)
+            {
+                IsTerminalPanelOpen = true;
+            }
+            else if (idx == 4)
+            {
+                IsBrowserPanelOpen = true;
+            }
+            else if (idx == 5)
+            {
+                IsFilesPanelOpen = true;
+                RefreshWorkspaceFiles(GetCurrentWorkspacePath());
+            }
+            else if (idx == 6)
+            {
+                RefreshSessionArtifacts();
+            }
 
             SelectedInspectorTabIndex = idx;
             IsHistorySidebarOpen = true;
+        }
+
+        private void ToggleTerminalPanel()
+        {
+            if (IsTerminalPanelOpen && IsHistorySidebarOpen && SelectedInspectorTabIndex == 3)
+            {
+                CloseInspectorToolTab("3");
+            }
+            else
+            {
+                OpenInspectorTab(3);
+            }
+        }
+
+        private void CloseInspectorToolTab(object parameter)
+        {
+            if (parameter == null || !int.TryParse(parameter.ToString(), out var idx))
+                return;
+
+            if (idx == 2)
+            {
+                IsHistoryTabOpen = false;
+                if (SelectedInspectorTabIndex == 2)
+                    SelectedInspectorTabIndex = 6;
+            }
+            else if (idx == 3)
+            {
+                IsTerminalPanelOpen = false;
+                if (SelectedInspectorTabIndex == 3)
+                    SelectedInspectorTabIndex = 6;
+                TerminalPanelClosed?.Invoke();
+            }
+            else if (idx == 4)
+            {
+                IsBrowserPanelOpen = false;
+                if (SelectedInspectorTabIndex == 4)
+                    SelectedInspectorTabIndex = 6;
+            }
+            else if (idx == 5)
+            {
+                IsFilesPanelOpen = false;
+                if (SelectedInspectorTabIndex == 5)
+                    SelectedInspectorTabIndex = 6;
+            }
+        }
+
+        private void RefreshWorkspaceFiles(string targetDir)
+        {
+            WorkspaceFiles.Clear();
+            var dir = !string.IsNullOrWhiteSpace(targetDir) ? targetDir : GetCurrentWorkspacePath();
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            {
+                CurrentBrowseDirectory = string.Empty;
+                OnPropertyChanged(nameof(HasWorkspaceFiles));
+                return;
+            }
+
+            CurrentBrowseDirectory = dir;
+            try
+            {
+                var ignoredDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ".git", "node_modules", "bin", "obj", ".vs", ".idea", "__pycache__"
+                };
+
+                foreach (var sub in Directory.GetDirectories(dir).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+                {
+                    var name = Path.GetFileName(sub);
+                    if (string.IsNullOrWhiteSpace(name) || ignoredDirs.Contains(name))
+                        continue;
+
+                    WorkspaceFiles.Add(new WorkspaceFileItemViewModel
+                    {
+                        Name = name,
+                        FullPath = sub,
+                        IsDirectory = true,
+                        SizeText = string.Empty
+                    });
+                }
+
+                foreach (var file in Directory.GetFiles(dir).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+                {
+                    var info = new FileInfo(file);
+                    WorkspaceFiles.Add(new WorkspaceFileItemViewModel
+                    {
+                        Name = info.Name,
+                        FullPath = info.FullName,
+                        IsDirectory = false,
+                        SizeText = FormatByteSize(info.Length)
+                    });
+                }
+            }
+            catch
+            {
+                // 忽略无权限目录读取异常
+            }
+
+            OnPropertyChanged(nameof(HasWorkspaceFiles));
+        }
+
+        private bool CanNavigateWorkspaceUp()
+        {
+            if (string.IsNullOrWhiteSpace(_currentBrowseDirectory))
+                return false;
+            var root = GetCurrentWorkspacePath();
+            if (!string.IsNullOrWhiteSpace(root) &&
+                string.Equals(_currentBrowseDirectory.TrimEnd('\\', '/'), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return Directory.GetParent(_currentBrowseDirectory) != null;
+        }
+
+        private void NavigateWorkspaceUp()
+        {
+            if (string.IsNullOrWhiteSpace(_currentBrowseDirectory))
+                return;
+            var parent = Directory.GetParent(_currentBrowseDirectory);
+            if (parent != null && parent.Exists)
+            {
+                RefreshWorkspaceFiles(parent.FullName);
+            }
+        }
+
+        private void OpenWorkspaceFileItem(WorkspaceFileItemViewModel item)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.FullPath))
+                return;
+
+            if (item.IsDirectory && Directory.Exists(item.FullPath))
+            {
+                RefreshWorkspaceFiles(item.FullPath);
+                return;
+            }
+
+            if (File.Exists(item.FullPath))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(item.FullPath) { UseShellExecute = true });
+                }
+                catch
+                {
+                    // 忽略打开文件失败
+                }
+            }
+        }
+
+        private void InsertFilePathToInput(WorkspaceFileItemViewModel item)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.FullPath))
+                return;
+
+            var token = $"`{item.FullPath}`";
+            if (string.IsNullOrWhiteSpace(InputText))
+            {
+                InputText = token + " ";
+            }
+            else
+            {
+                InputText = InputText.TrimEnd() + " " + token + " ";
+            }
+            FocusComposerRequested?.Invoke();
         }
 
         private void RefreshSessionArtifacts()
@@ -3293,6 +3593,52 @@ namespace Agent.View.ViewModels
                 CurrentWorkspaceText = string.IsNullOrWhiteSpace(name) ? path : name;
                 CurrentWorkspaceToolTip = $"当前工作区：{path}（点击切换）";
             }
+        }
+
+        public string GetCurrentWorkspacePath()
+        {
+            if (_currentSession == null)
+                return string.Empty;
+
+            lock (_currentSession.SyncRoot)
+            {
+                return _currentSession.WorkspacePath ?? string.Empty;
+            }
+        }
+
+        public void AppendBrowserReferenceToInput(string title, string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return;
+
+            var label = string.IsNullOrWhiteSpace(title) ? url : title.Trim();
+            var link = $"[{label}]({url.Trim()})";
+            if (string.IsNullOrWhiteSpace(InputText))
+            {
+                InputText = "请参考该网页内容：" + link + "\n";
+            }
+            else
+            {
+                InputText = InputText.TrimEnd() + "\n" + link + "\n";
+            }
+            FocusComposerRequested?.Invoke();
+        }
+
+        public void AppendTerminalSnippetToInput(string snippet)
+        {
+            if (string.IsNullOrWhiteSpace(snippet))
+                return;
+
+            var block = "```text\n" + snippet.Trim() + "\n```";
+            if (string.IsNullOrWhiteSpace(InputText))
+            {
+                InputText = "请帮我分析以下终端输出：\n" + block + "\n";
+            }
+            else
+            {
+                InputText = InputText.TrimEnd() + "\n\n" + block + "\n";
+            }
+            FocusComposerRequested?.Invoke();
         }
 
         private void RefreshPlanFromSession(ChatSession session)

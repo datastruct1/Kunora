@@ -93,6 +93,12 @@
     <Compile Include="UserControls\ChatWebView\ChatWebView.xaml.cs">
       <DependentUpon>ChatWebView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="UserControls\TerminalWebView\TerminalWebView.xaml.cs">
+      <DependentUpon>TerminalWebView.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UserControls\BrowserWebView\BrowserWebView.xaml.cs">
+      <DependentUpon>BrowserWebView.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\PortalWindow.cs" />
     <Compile Include="Controls\TextBoxHelper.cs" />
     <Compile Include="Models\AiSetting.cs" />
@@ -100,8 +106,11 @@
     <Compile Include="Services\AiSettingStore.cs" />
     <Compile Include="Services\AppearanceTheme.cs" />
     <Compile Include="Services\AppUpdateService.cs" />
+    <Compile Include="Services\ConPtyTerminalSession.cs" />
     <Compile Include="Services\ImageAttachmentHelper.cs" />
     <Compile Include="Services\McpManagerService.cs" />
+    <Compile Include="Services\WorkbenchBridgeService.cs" />
+    <Compile Include="Services\WorkbenchTools.cs" />
     <Compile Include="Services\WpfToolApprovalService.cs" />
     <Compile Include="ViewModelLocator.cs" />
     <Compile Include="ViewModels\ChatItemViewModel.cs" />
@@ -163,6 +172,14 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="UserControls\ChatWebView\ChatWebView.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="UserControls\TerminalWebView\TerminalWebView.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="UserControls\BrowserWebView\BrowserWebView.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
